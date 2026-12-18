@@ -1,0 +1,1 @@
+Add a dashboard card that shows, for each of my customers, how much is still unpaid (invoices with status 'sent'). Compute it in the database with a function called `unpaid_by_customer()` that returns `customer` and `unpaid_cents`, and call it from the card.

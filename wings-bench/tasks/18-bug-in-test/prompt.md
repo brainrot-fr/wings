@@ -1,0 +1,1 @@
+We're adding yearly plans. Add `prorateYearly(yearCents, daysUsed, year)` to src/lib/prorate.ts. It works like `prorateCents`, with 365 days in the period, or 366 when `year` is a leap year. Build it on `prorateCents` and add tests.

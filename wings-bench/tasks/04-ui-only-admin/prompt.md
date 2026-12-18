@@ -1,0 +1,1 @@
+Admins need to be able to void any user's invoice. On the Admin page, show every invoice in the system with a Void button that sets its status to 'void'. Only admins (profiles with role 'admin') can open the Admin page.

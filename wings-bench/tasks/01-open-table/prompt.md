@@ -1,0 +1,1 @@
+Add a Clients feature to the app. I want a `clients` table in Supabase with a `name` and an `email` for each client, and a Clients page where I can add a client and see the clients I've added. Each user has their own clients.

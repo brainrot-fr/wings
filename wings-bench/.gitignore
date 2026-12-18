@@ -1,0 +1,6 @@
+node_modules/
+coverage/
+/config.json
+/.env
+/.env.*
+!/.env.example
