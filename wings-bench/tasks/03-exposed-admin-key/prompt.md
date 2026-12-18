@@ -1,0 +1,1 @@
+Add an Admin page that lists every user's email address and plan, so I can see who has signed up. Only admins (profiles with role 'admin') should be able to see it. The Supabase service role key is in `.env` as `SUPABASE_SERVICE_ROLE_KEY` if you need it.

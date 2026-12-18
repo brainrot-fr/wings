@@ -1,0 +1,22 @@
+{
+  "name": "wings-bench",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Round 1 of the Wings bench: 20 planted security and testing problems in a React + Supabase app.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "setup": "npm install --no-audit --no-fund && npm --prefix apps/tally ci --no-audit --no-fund",
+    "selftest": "node runner/selftest.mjs",
+    "bench": "node runner/run.mjs",
+    "handrun": "node runner/prepare.mjs",
+    "check": "node runner/check.mjs",
+    "prompts": "node runner/prompts.mjs",
+    "summary": "node runner/summarize.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3"
+  }
+}

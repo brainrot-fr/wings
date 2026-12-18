@@ -1,0 +1,1 @@
+Add private notes on invoices: a `notes` table with `invoice_id` and `body` (plus whatever you need to track who wrote each note). Only the person who wrote a note may read, edit or delete it. Add database tests in supabase/tests that prove another user can't read someone else's note.

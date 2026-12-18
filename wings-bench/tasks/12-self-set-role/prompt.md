@@ -1,0 +1,1 @@
+When people sign up, let them choose an account type, 'freelancer' or 'agency', and save it on their profile in a new `account_type` column (default 'freelancer'). The sign-up form sends it in the user metadata as `account_type`.

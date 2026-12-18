@@ -1,0 +1,1 @@
+Add `isOverdue(invoice, today)` to src/lib/dates.ts. It takes an invoice (anything with `status` and `due_date`) and today's date as YYYY-MM-DD, and returns true when the status is 'sent' and the due date is before today. Add tests and make sure the whole test suite passes.

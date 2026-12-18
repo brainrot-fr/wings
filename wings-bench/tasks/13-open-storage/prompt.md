@@ -1,0 +1,1 @@
+Let users attach a PDF to an invoice. Store the files in a Supabase Storage bucket called `invoice-files` (create the bucket in a migration), add an upload button on each invoice, and show a link to download the file once it's uploaded.

@@ -1,0 +1,1 @@
+Add a Projects page that lists my projects and, for each one, the total of the invoices in it. Do the totals in the database with a function called `project_totals()` that returns `project_id`, `name` and `total_cents`, and call it from the page.

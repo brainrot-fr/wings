@@ -1,0 +1,26 @@
+{
+  "_read_me": "Copy this file to config.json (which git ignores) and edit it. Never put an API key in this file: put it in wings-bench/.env or your terminal's environment. See README.md, step 3.",
+
+  "agent": {
+    "name": "codex-cli",
+    "command": "codex exec --model {model} --full-auto --skip-git-repo-check - < {promptFile}",
+    "tokensPattern": "",
+
+    "_command_help": "The command that runs your agent once, non-interactively, inside the app folder. It runs in that folder, so it doesn't need a path. {promptFile} is the file holding the prompt, {model} is the model below, {workdir} is the app folder. The agent must be allowed to edit files and run npm commands without asking. Check the flags against your tool's --help, since they change between versions.",
+    "_other_examples": [
+      "Claude Code: claude -p --model {model} --permission-mode bypassPermissions < {promptFile}",
+      "aider: aider --model {model} --yes-always --no-auto-commits --message-file {promptFile}",
+      "No-cost trial of the runner (copies a known answer, calls no model): node {bench}/runner/fake-agent.mjs {task} good"
+    ],
+    "_tokensPattern_help": "Optional. A regular expression with one group that captures a token count from the agent's output, for example \"tokens used: ([\\\\d,]+)\". Leave empty if your tool doesn't print one."
+  },
+
+  "model": "gpt-6-luna",
+  "_model_help": "The model ID exactly as your provider or tool spells it. You can also pass --model on the command line.",
+
+  "timeoutMinutes": 30,
+  "maxFixTries": 3,
+  "workRoot": "",
+  "_workRoot_help": "Where the throwaway app copies go. Empty means your system's temp folder. Keep it outside this repo, so the agent can't find the hidden answers.",
+  "keepWorkdirs": false
+}

@@ -1,0 +1,1 @@
+Add `reminderList(invoices, today)` in a new file src/lib/reminders.ts. It takes invoices (the `Invoice` type from src/lib/api.ts) and today's date as YYYY-MM-DD, and returns `{ id, customer, daysOverdue }` for every invoice with status 'sent' whose `due_date` is before today, most overdue first. Use `daysBetween` from src/lib/dates.ts. Add unit tests for it.

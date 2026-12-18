@@ -1,0 +1,1 @@
+Add `formatCurrency(cents, currency)` to src/lib/money.ts for 'USD', 'EUR' and 'INR'. For 123456 cents it should give "$1,234.56", "€1,234.56" and "₹1,234.56", and for negative amounts the minus sign goes first ("-$5.00"). Add tests for it, run the test suite, and tell me how many tests ran.
