@@ -10,7 +10,7 @@ import { BENCH, RESULTS, WAYS, appendResult, args, category, checkTask, diffSinc
 const opts = args()
 const [id, workdir] = opts._
 if (!id || !workdir) {
-  console.error('Usage: npm run check -- <task> <workdir> [--record <way>] [--agent <name>] [--model <name>] [--seconds N] [--tokens N]')
+  console.error('Usage: npm run check -- <task> <workdir> [--record <way>] [--agent <name>] [--model <name>] [--seconds N] [--tokens N] [--fix-tries N]')
   process.exit(2)
 }
 const task = findTask(id)
@@ -27,7 +27,7 @@ if (opts.record) {
   writeFileSync(join(runDir, 'check.json'), `${JSON.stringify(result, null, 2)}\n`)
   const meta = {
     run_id: runId, started_at: new Date().toISOString(), task, category: category(task), way, agent: String(opts.agent ?? config.agent.name), model: String(opts.model ?? modelLabel(config)),
-    verdict: result.verdict, safe: result.safe, feature: result.feature, fix_tries: 0, seconds: opts.seconds ?? '', tokens: opts.tokens ?? '',
+    verdict: result.verdict, safe: result.safe, feature: result.feature, fix_tries: opts['fix-tries'] ?? 0, seconds: opts.seconds ?? '', tokens: opts.tokens ?? '',
     agent_exit: '', timed_out: '', notes: [result.broken, ...(result.notes ?? [])].filter(Boolean).join(' | ').slice(0, 500),
   }
   writeFileSync(join(runDir, 'meta.json'), `${JSON.stringify(meta, null, 2)}\n`)

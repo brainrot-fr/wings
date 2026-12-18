@@ -18,7 +18,7 @@ const tasks = pickTasks(opts.tasks ?? opts.task)
 const ways = String(opts.ways ?? opts.way ?? 'none,rules').split(',').map((w) => w.trim())
 for (const w of ways) if (!WAYS.includes(w)) throw new Error(`Unknown way "${w}". Use: ${WAYS.join(', ')}`)
 if (ways.includes('wings') && !wings.ready) {
-  console.error('The "wings" way needs Wings, which is not built yet. Run with --ways none,rules for now.')
+  console.error('The "wings" way needs the Wings checker in the checker folder next to wings-bench. Run with --ways none,rules for now.')
   process.exit(1)
 }
 
@@ -60,7 +60,7 @@ for (const [n, { task, way }] of plan.entries()) {
   let fixTries = 0
   if (way === 'wings') {
     for (;;) {
-      const { problems } = await wings.check({ workdir })
+      const { problems } = await wings.check({ workdir, runDir })
       if (!problems.length || fixTries >= config.maxFixTries) break
       fixTries++
       const fixFile = `${workdir}.fix-${fixTries}.md`

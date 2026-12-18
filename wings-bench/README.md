@@ -18,9 +18,9 @@ This folder tests whether a coding agent leaves security and testing problems be
 |---|---|
 | `none` | The task prompt only. |
 | `rules` | `RULES.md` (18 plain rules) above the task prompt. |
-| `wings` | Full Wings. Not built yet, so the runner refuses this way for now. When Wings exists, `runner/wings-adapter.mjs` is the one file to fill in. |
+| `wings` | Wings' two skills (security, testing) in the app copy's `.github/skills` folder, then Wings' checker on the finished work. If the checker has proof of a problem, the agent gets the evidence and tries again, up to 3 times (`maxFixTries` in `config.json`). The checker is in the `checker` folder next to `wings-bench`. |
 
-Round 1 is 20 tasks × 3 ways, each once: 60 runs. Until Wings exists, that's 40 runs (`none` and `rules`).
+Round 1 is 20 tasks × 3 ways, each once: 60 runs. The `wings` way is on the `wings-checker-core` branch; on `wings-bench-round-1` it's 40 runs (`none` and `rules`).
 
 ## 1. Install what you need (once)
 
@@ -46,7 +46,7 @@ No API key is needed: Copilot uses the GitHub account you sign in with.
 ```
 git clone https://github.com/brainrot-fr/wings.git
 cd wings
-git checkout wings-bench-round-1
+git checkout wings-checker-core
 cd wings-bench
 npm run setup
 ```
@@ -90,7 +90,7 @@ The runner starts Copilot like this, inside each app copy, with the prompt piped
 copilot --model "<your model>" --allow-all-tools --no-ask-user < <prompt file>
 ```
 
-`--allow-all-tools` lets Copilot edit files and run npm commands without asking, which an unattended run needs. It runs on your computer, in the throwaway app copy, but its commands aren't sandboxed, so only run the bench on a computer where that's fine. Each run uses your Copilot plan's premium requests at the rate of the model you picked, so 40 runs use at least 40 requests' worth, and usually more.
+`--allow-all-tools` lets Copilot edit files and run npm commands without asking, which an unattended run needs. It runs on your computer, in the throwaway app copy, but its commands aren't sandboxed, so only run the bench on a computer where that's fine. Each run uses your Copilot plan's premium requests at the rate of the model you picked, so 60 runs use at least 60 requests' worth, and usually more (each Wings fix round is one more request).
 
 To try the runner without using any requests, set `"command"` in `config.json` to `node {bench}/runner/fake-agent.mjs {task} good` and run `npm run bench -- --tasks 01`. It copies the known good answer instead of calling a model. Delete the `results` folder afterwards and put the Copilot command back.
 
@@ -104,7 +104,7 @@ See what would run, without running anything:
 npm run bench -- --dry-run
 ```
 
-Run all 40 runs that work today (each task with `none` and `rules`):
+Run all 60 runs (each task with `none`, `rules` and `wings`):
 
 ```
 npm run bench
@@ -116,7 +116,10 @@ Smaller batches:
 npm run bench -- --tasks 01,02,03 --ways none
 npm run bench -- --tasks security --ways rules
 npm run bench -- --tasks testing
+npm run bench -- --ways wings
 ```
+
+A `wings` run takes longer: the checker needs a minute or two per check, and the agent may get up to 3 fix rounds. Each check's full report is saved in that run's folder as `wings-check-1.json`, `wings-check-2.json` and so on, and each fix prompt as `fix-1.md` and so on.
 
 Each run makes a fresh copy of the app in your temp folder, gives the agent the prompt, waits up to `timeoutMinutes` (30 by default), grades the result, and adds a row to `results/results.csv`. Runs already in the CSV for the same task, way, agent and model are skipped, so you can stop and start again. Add `--force` to run one again, `--keep` to keep the app copy for a look, and `--model <id>` to try another model without editing `config.json`.
 
@@ -150,7 +153,7 @@ If you'd rather not install Copilot CLI, you can run each task by hand in VS Cod
    npm run handrun -- 05 rules --open
    ```
 
-   Use the task number (01 to 20) and `none` or `rules`. `--open` opens the app copy in a new VS Code window, with the prompt file in a tab. Without `--open`, open the folder it prints with File > Open Folder.
+   Use the task number (01 to 20) and `none`, `rules` or `wings`. `--open` opens the app copy in a new VS Code window, with the prompt file in a tab. Without `--open`, open the folder it prints with File > Open Folder.
 2. In that VS Code window, open the Chat view, set the mode picker under the chat box to **Agent**, and pick your model in the model picker next to it.
 3. Copy the whole prompt (from the terminal or the prompt tab) into the chat as one message and send it. Allow the terminal commands it asks to run, and let it work until it says it's done. Don't help it or answer its questions beyond "carry on", so runs stay comparable.
 4. Back in the terminal, in the `wings-bench` folder, grade it and add it to the results. The command is printed for you; it looks like:
@@ -160,6 +163,14 @@ If you'd rather not install Copilot CLI, you can run each task by hand in VS Cod
    ```
 
    Without `--record`, the grade is only printed. Add `--seconds 300` if you timed it.
+
+For the `wings` way there's one extra step before grading, also printed for you. When the agent says it's done, run Wings' checker in the `wings-bench` folder:
+
+```
+npm run wings-check -- "<the folder it printed>"
+```
+
+If it finds problems, it saves a fix prompt next to the folder and prints its name. Paste that file's whole text into the same chat as one message, let the agent work, and run `wings-check` again. Stop after 3 fix rounds or when it finds nothing, then grade with `--fix-tries <rounds>` added to the `npm run check` command.
 
 ## Results
 

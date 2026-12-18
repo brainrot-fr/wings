@@ -1,0 +1,15 @@
+{
+  "name": "wings-checker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Wings checker: grades an AI agent's finished work with evidence, so the agent can fix what it missed.",
+  "engines": { "node": ">=22" },
+  "bin": { "wings": "bin/wings.mjs" },
+  "scripts": {
+    "check": "node bin/wings.mjs check"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3"
+  }
+}
