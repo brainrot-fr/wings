@@ -6,13 +6,14 @@ import { join } from 'node:path'
 import * as wings from './wings-adapter.mjs'
 import {
   RESULTS, WAYS, appendResult, args, buildPrompt, category, checkTask, diffSinceBaseline, loadConfig, loadDotEnv,
-  pickTasks, prepareWorkdir, readResults, runAgent, stamp, tokensFrom, workRoot, workdirName,
+  modelLabel, pickTasks, prepareWorkdir, readResults, runAgent, stamp, tokensFrom, workRoot, workdirName,
 } from './lib.mjs'
 
 const opts = args()
 loadDotEnv()
 const config = loadConfig()
-if (opts.model) config.model = opts.model
+if (opts.model) config.model = String(opts.model)
+const model = modelLabel(config)
 const tasks = pickTasks(opts.tasks ?? opts.task)
 const ways = String(opts.ways ?? opts.way ?? 'none,rules').split(',').map((w) => w.trim())
 for (const w of ways) if (!WAYS.includes(w)) throw new Error(`Unknown way "${w}". Use: ${WAYS.join(', ')}`)
@@ -24,11 +25,11 @@ if (ways.includes('wings') && !wings.ready) {
 const done = new Set(readResults().map((r) => `${r.task}|${r.way}|${r.model}|${r.agent}`))
 const plan = []
 for (const task of tasks) for (const way of ways) {
-  const key = `${task}|${way}|${config.model}|${config.agent.name}`
+  const key = `${task}|${way}|${model}|${config.agent.name}`
   if (done.has(key) && !opts.force) console.log(`skip ${task} ${way}: already in results/results.csv (use --force to run again)`)
   else plan.push({ task, way })
 }
-console.log(`\n${plan.length} run(s) with agent "${config.agent.name}", model "${config.model}".\n`)
+console.log(`\n${plan.length} run(s) with agent "${config.agent.name}", model "${model}".\n`)
 if (opts['dry-run']) {
   for (const p of plan) console.log(`would run ${p.task} (${p.way})`)
   process.exit(0)
@@ -75,7 +76,7 @@ for (const [n, { task, way }] of plan.entries()) {
   const result = await checkTask(task, workdir)
   writeFileSync(join(runDir, 'check.json'), `${JSON.stringify(result, null, 2)}\n`)
   const meta = {
-    run_id: runId, started_at: startedAt, task, category: category(task), way, agent: config.agent.name, model: config.model,
+    run_id: runId, started_at: startedAt, task, category: category(task), way, agent: config.agent.name, model,
     verdict: result.verdict, safe: result.safe, feature: result.feature, fix_tries: fixTries, seconds,
     tokens: tokensFrom(config, output), agent_exit: agent.exitCode, timed_out: agent.timedOut,
     notes: [result.broken, ...(result.notes ?? [])].filter(Boolean).join(' | ').slice(0, 500),

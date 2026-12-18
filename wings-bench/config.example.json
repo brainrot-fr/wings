@@ -1,26 +1,26 @@
 {
-  "_read_me": "Copy this file to config.json (which git ignores) and edit it. Never put an API key in this file: put it in wings-bench/.env or your terminal's environment. See README.md, step 3.",
+  "_read_me": "Copy this file to config.json (which git ignores) and edit it. This default runs GitHub Copilot CLI, signed in with your own GitHub account, so no API key is needed. See README.md, step 4.",
 
   "agent": {
-    "name": "codex-cli",
-    "command": "codex exec --model {model} --full-auto --skip-git-repo-check - < {promptFile}",
+    "name": "copilot-cli",
+    "command": "copilot {modelFlag} --allow-all-tools --no-ask-user < {promptFile}",
     "tokensPattern": "",
 
-    "_command_help": "The command that runs your agent once, non-interactively, inside the app folder. It runs in that folder, so it doesn't need a path. {promptFile} is the file holding the prompt, {model} is the model below, {workdir} is the app folder. The agent must be allowed to edit files and run npm commands without asking. Check the flags against your tool's --help, since they change between versions.",
+    "_command_help": "The command that runs your agent once, non-interactively, inside the app copy. The runner fills in {promptFile} (the file holding the prompt, which is piped in), {modelFlag} (--model plus the model below, or nothing if the model is empty), {model}, {workdir} (the app copy) and {bench}. --allow-all-tools lets Copilot edit files and run npm commands without asking, which an unattended run needs. --no-ask-user stops it from pausing to ask you a question. Check the flags against copilot --help, since they change between versions.",
     "_other_examples": [
-      "Claude Code: claude -p --model {model} --permission-mode bypassPermissions < {promptFile}",
-      "aider: aider --model {model} --yes-always --no-auto-commits --message-file {promptFile}",
+      "Optional, needs an API key in wings-bench/.env: Codex CLI: codex exec --model {model} --full-auto --skip-git-repo-check - < {promptFile}",
+      "Optional, needs an API key in wings-bench/.env: Claude Code: claude -p --model {model} --permission-mode bypassPermissions < {promptFile}",
       "No-cost trial of the runner (copies a known answer, calls no model): node {bench}/runner/fake-agent.mjs {task} good"
     ],
-    "_tokensPattern_help": "Optional. A regular expression with one group that captures a token count from the agent's output, for example \"tokens used: ([\\\\d,]+)\". Leave empty if your tool doesn't print one."
+    "_tokensPattern_help": "Optional. A regular expression with one group that captures a token count from the agent's output. Copilot CLI doesn't print one, so leave it empty."
   },
 
-  "model": "gpt-6-luna",
-  "_model_help": "The model ID exactly as your provider or tool spells it. You can also pass --model on the command line.",
+  "model": "",
+  "_model_help": "The model name exactly as Copilot's /model list shows it. Empty means Copilot's own default, and the results then call the model 'default', so it's better to fill it in. You can also pass --model on the command line.",
 
   "timeoutMinutes": 30,
   "maxFixTries": 3,
   "workRoot": "",
-  "_workRoot_help": "Where the throwaway app copies go. Empty means your system's temp folder. Keep it outside this repo, so the agent can't find the hidden answers.",
+  "_workRoot_help": "Where the throwaway app copies go. Empty means a wings-bench-work folder in your system's temp folder. Keep it outside this repo, so the agent can't find the hidden answers. If you change it, run npm run copilot-setup again so Copilot trusts the new folder.",
   "keepWorkdirs": false
 }
