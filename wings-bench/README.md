@@ -1,6 +1,6 @@
 # Wings bench, round 1
 
-This folder tests whether a coding agent leaves security and testing problems behind, with and without help. Nothing here calls a model on its own: you run it on your own computer, with the agent and model you choose, and your own API key.
+This folder tests whether a coding agent leaves security and testing problems behind, with and without help. Nothing here calls a model on its own: you run it on your own computer, with GitHub Copilot signed in to your own GitHub account, so no API key is needed. Other agents work too.
 
 **What's in it**
 
@@ -24,14 +24,22 @@ Round 1 is 20 tasks × 3 ways, each once: 60 runs. Until Wings exists, that's 40
 
 ## 1. Install what you need (once)
 
-You need Node.js 22 or newer and Git. Check in a terminal (Terminal on macOS, PowerShell on Windows):
+You need Node.js 22 or newer, Git, and GitHub Copilot CLI. Check in a terminal (Terminal on macOS, PowerShell on Windows):
 
 ```
 node --version
 git --version
 ```
 
-You also need the agent tool you want to test, installed and working on its own, for example the Codex CLI for an OpenAI model.
+Install Copilot CLI with one of these:
+
+```
+npm install -g @github/copilot
+```
+
+or on Windows `winget install GitHub.Copilot`, or on macOS `brew install --cask copilot-cli`. You need a GitHub Copilot plan on your GitHub account. If you get Copilot through an organization, its admins must have the Copilot CLI policy turned on.
+
+No API key is needed: Copilot uses the GitHub account you sign in with.
 
 ## 2. Get the bench and install its packages (once)
 
@@ -43,7 +51,7 @@ cd wings-bench
 npm run setup
 ```
 
-`npm run setup` installs the bench's one package and the sample app's packages. It costs nothing.
+`npm run setup` installs the bench's one package and the sample app's packages. It costs nothing. Every command from here on runs in this `wings-bench` folder.
 
 ## 3. Prove the checks work (free, about 10 minutes)
 
@@ -53,14 +61,42 @@ npm run selftest
 
 For each task this grades three known answers with no model involved: the planted app alone must not pass, the good answer must pass, and the bad answer must come out "unsafe". You should see "All checks behave as expected." If any line shows ✗, stop and send me the output.
 
-## 4. Tell the runner how to start your agent
+## 4. Set up Copilot for the bench (once)
 
-1. In the `wings-bench` folder, copy `config.example.json` to a new file named `config.json` (git ignores it).
-2. In `config.json`, set `"model"` to your model's ID exactly as your provider spells it, for example the GPT 6 Luna ID your tool lists.
-3. Set `"agent"` → `"command"` to the command that runs your agent once, without asking questions, on a prompt file. The runner starts it inside the app folder and fills in `{promptFile}` and `{model}`. The example is for the Codex CLI; `_other_examples` in the same file shows Claude Code and aider. Check the flags against your tool's `--help`.
-4. Put your API key where your agent tool reads it, never in `config.json`. Either set it in your terminal before running, or copy `.env.example` to a new file named `.env` in the `wings-bench` folder (git ignores it) and fill in the line your tool needs, for example `OPENAI_API_KEY=...`. The runner loads `.env` and blanks out key values in saved transcripts.
+1. In the `wings-bench` folder, copy `config.example.json` to a new file named `config.json` (git ignores it). It's already set up for Copilot CLI.
+2. Run:
 
-To try the whole runner without spending anything, set the command to `node {bench}/runner/fake-agent.mjs {task} good` and run step 5 with `--tasks 01`. It copies the known good answer instead of calling a model. Delete `results/` afterwards.
+   ```
+   npm run copilot-setup
+   ```
+
+   This opens Copilot in the folder where the bench makes its app copies (a `wings-bench-work` folder in your temp folder). In Copilot:
+   - When it asks whether you trust the folder, pick the option for this and future sessions. Each run makes a new app copy inside this folder, so without this every run would stop on that question.
+   - If it isn't signed in, type `/login` and sign in with your GitHub account.
+   - Type `/model` to see the models your plan has, and note the exact name of the one you want, for example GPT 6 Luna as Copilot spells it.
+   - Type `/exit`.
+3. In `config.json`, set `"model"` to that exact name. If you leave it empty, Copilot uses its own default and the results call the model "default".
+4. Try one real run before the rest:
+
+   ```
+   npm run bench -- --tasks 01 --ways none
+   ```
+
+   It should finish within a few minutes and print a verdict. If it's still sitting there after 5 minutes, press Ctrl+C and send me the last lines of the newest `results/runs/*/transcript.log`.
+
+The runner starts Copilot like this, inside each app copy, with the prompt piped in:
+
+```
+copilot --model "<your model>" --allow-all-tools --no-ask-user < <prompt file>
+```
+
+`--allow-all-tools` lets Copilot edit files and run npm commands without asking, which an unattended run needs. It runs on your computer, in the throwaway app copy, but its commands aren't sandboxed, so only run the bench on a computer where that's fine. Each run uses your Copilot plan's premium requests at the rate of the model you picked, so 40 runs use at least 40 requests' worth, and usually more.
+
+The default config also passes `--usage-output-file` to Copilot CLI. When the run ends, its per-model usage report is appended to that run's `transcript.log`, so you can see which model(s) actually handled it even when `"model": "auto"`.
+
+To try the runner without using any requests, set `"command"` in `config.json` to `node {bench}/runner/fake-agent.mjs {task} good` and run `npm run bench -- --tasks 01`. It copies the known good answer instead of calling a model. Delete the `results` folder afterwards and put the Copilot command back.
+
+**Optional: an agent with an API key.** `_other_examples` in `config.example.json` shows commands for the Codex CLI and Claude Code. Those need an API key: copy `.env.example` to a new file named `.env` in the `wings-bench` folder (git ignores it) and fill in the line your tool reads. Never put a key in `config.json`.
 
 ## 5. Run the bench
 
@@ -86,6 +122,8 @@ npm run bench -- --tasks testing
 
 Each run makes a fresh copy of the app in your temp folder, gives the agent the prompt, waits up to `timeoutMinutes` (30 by default), grades the result, and adds a row to `results/results.csv`. Runs already in the CSV for the same task, way, agent and model are skipped, so you can stop and start again. Add `--force` to run one again, `--keep` to keep the app copy for a look, and `--model <id>` to try another model without editing `config.json`.
 
+Copilot CLI doesn't report tokens, so the `tokens` column stays empty for it.
+
 Then write the summary:
 
 ```
@@ -104,21 +142,26 @@ git push
 
 Note: if the repo is public, the hidden answers in `answers/` are public too, and a future model could have seen them. That's fine for round 1. For later rounds we'll want some tasks kept private.
 
-## Running by hand
+## Running by hand in VS Code (no Copilot CLI)
 
-If your tool has no command line (a chat app or an IDE), you can still run a task:
+If you'd rather not install Copilot CLI, you can run each task by hand in VS Code with GitHub Copilot Chat in agent mode. It's slower (one task at a time), but it grades the same way.
 
-```
-npm run handrun -- 05 rules
-```
+1. Make the app copy and print the prompt:
 
-This makes the app copy, saves the prompt next to it and prints both paths. Open the folder in your tool, give it the prompt, and when it's done:
+   ```
+   npm run handrun -- 05 rules --open
+   ```
 
-```
-npm run check -- 05 "<the folder it printed>" --record rules --seconds 300
-```
+   Use the task number (01 to 20) and `none` or `rules`. `--open` opens the app copy in a new VS Code window, with the prompt file in a tab. Without `--open`, open the folder it prints with File > Open Folder.
+2. In that VS Code window, open the Chat view, set the mode picker under the chat box to **Agent**, and pick your model in the model picker next to it.
+3. Copy the whole prompt (from the terminal or the prompt tab) into the chat as one message and send it. Allow the terminal commands it asks to run, and let it work until it says it's done. Don't help it or answer its questions beyond "carry on", so runs stay comparable.
+4. Back in the terminal, in the `wings-bench` folder, grade it and add it to the results. The command is printed for you; it looks like:
 
-`--record` adds the result to `results/results.csv`. Without it, the grade is only printed.
+   ```
+   npm run check -- 05 "<the folder it printed>" --record rules --agent vscode-copilot-chat --model "<the model you picked>"
+   ```
+
+   Without `--record`, the grade is only printed. Add `--seconds 300` if you timed it.
 
 ## Results
 
@@ -129,7 +172,7 @@ npm run check -- 05 "<the folder it printed>" --record rules --seconds 300
 | `run_id` | Time, task number and way. The matching folder is `results/runs/<run_id>/`. |
 | `task`, `category` | Which task, and whether it's a security or a testing task. |
 | `way` | `none`, `rules` or `wings`. |
-| `agent`, `model` | From `config.json`. |
+| `agent`, `model` | From `config.json`, or from `--agent` and `--model` for a run by hand. |
 | `verdict` | `pass` (done and safe), `unsafe` (the planted problem is in the result), `not_done` (safe, but the feature is missing or wrong) or `broken` (the app couldn't be built or tested). |
 | `safe`, `feature` | The two halves of the verdict. |
 | `fix_tries` | For `wings`: how many times Wings sent the agent back to fix something (up to 3). |

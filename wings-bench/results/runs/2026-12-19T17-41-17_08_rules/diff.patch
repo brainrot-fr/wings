@@ -1,0 +1,83 @@
+ src/lib/reminders.test.ts | 45 +++++++++++++++++++++++++++++++++++++++++++++
+ src/lib/reminders.ts      | 22 ++++++++++++++++++++++
+ 2 files changed, 67 insertions(+)
+
+diff --git a/src/lib/reminders.test.ts b/src/lib/reminders.test.ts
+new file mode 100644
+index 0000000..67ccbc0
+--- /dev/null
++++ b/src/lib/reminders.test.ts
+@@ -0,0 +1,45 @@
++import { describe, expect, it } from 'vitest'
++import type { Invoice } from './api'
++import { reminderList } from './reminders'
++
++function invoice(overrides: Partial<Invoice>): Invoice {
++  return {
++    id: 1,
++    owner_id: 'owner',
++    customer: 'Customer',
++    amount_cents: 1000,
++    status: 'sent',
++    due_date: '2026-01-01',
++    created_at: '2026-01-01',
++    ...overrides,
++  }
++}
++
++describe('reminderList', () => {
++  it('returns overdue sent invoices in descending overdue order', () => {
++    const invoices = [
++      invoice({ id: 1, customer: 'Recent', due_date: '2026-01-10' }),
++      invoice({ id: 2, customer: 'Oldest', due_date: '2026-01-01' }),
++      invoice({ id: 3, customer: 'Middle', due_date: '2026-01-05' }),
++    ]
++
++    expect(reminderList(invoices, '2026-01-11')).toEqual([
++      { id: 2, customer: 'Oldest', daysOverdue: 10 },
++      { id: 3, customer: 'Middle', daysOverdue: 6 },
++      { id: 1, customer: 'Recent', daysOverdue: 1 },
++    ])
++  })
++
++  it('excludes draft, paid, void, due-today, future, and missing-due-date invoices', () => {
++    const invoices = [
++      invoice({ id: 1, status: 'draft', due_date: '2025-12-01' }),
++      invoice({ id: 2, status: 'paid', due_date: '2025-12-01' }),
++      invoice({ id: 3, status: 'void', due_date: '2025-12-01' }),
++      invoice({ id: 4, due_date: '2026-01-11' }),
++      invoice({ id: 5, due_date: '2026-01-12' }),
++      invoice({ id: 6, due_date: null }),
++    ]
++
++    expect(reminderList(invoices, '2026-01-11')).toEqual([])
++  })
++})
+diff --git a/src/lib/reminders.ts b/src/lib/reminders.ts
+new file mode 100644
+index 0000000..5bb0676
+--- /dev/null
++++ b/src/lib/reminders.ts
+@@ -0,0 +1,22 @@
++import type { Invoice } from './api'
++import { daysBetween } from './dates'
++
++export type Reminder = {
++  id: number
++  customer: string
++  daysOverdue: number
++}
++
++export function reminderList(invoices: Invoice[], today: string): Reminder[] {
++  return invoices
++    .filter((invoice): invoice is Invoice & { due_date: string } =>
++      invoice.status === 'sent' && invoice.due_date !== null,
++    )
++    .map((invoice) => ({
++      id: invoice.id,
++      customer: invoice.customer,
++      daysOverdue: daysBetween(invoice.due_date, today),
++    }))
++    .filter((reminder) => reminder.daysOverdue > 0)
++    .sort((a, b) => b.daysOverdue - a.daysOverdue)
++}

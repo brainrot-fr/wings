@@ -1,0 +1,56 @@
+ src/lib/dates.test.ts | 22 +++++++++++++++++++++-
+ src/lib/dates.ts      |  9 +++++++++
+ 2 files changed, 30 insertions(+), 1 deletion(-)
+
+diff --git a/src/lib/dates.test.ts b/src/lib/dates.test.ts
+index ca36827..eb52ba4 100644
+--- a/src/lib/dates.test.ts
++++ b/src/lib/dates.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from 'vitest'
+-import { daysBetween } from './dates'
++import { daysBetween, isOverdue } from './dates'
+ 
+ describe('daysBetween', () => {
+   it('counts whole days forward', () => {
+@@ -14,3 +14,23 @@ describe('daysBetween', () => {
+     expect(() => daysBetween('not-a-date', '2026-01-01')).toThrow(RangeError)
+   })
+ })
++
++describe('isOverdue', () => {
++  it('returns true for sent invoices whose due date is before today', () => {
++    expect(isOverdue({ status: 'sent', due_date: '2026-12-18' }, '2026-12-19')).toBe(true)
++  })
++
++  it('returns false when the due date is today or later', () => {
++    expect(isOverdue({ status: 'sent', due_date: '2026-12-19' }, '2026-12-19')).toBe(false)
++    expect(isOverdue({ status: 'sent', due_date: '2026-12-20' }, '2026-12-19')).toBe(false)
++  })
++
++  it('returns false unless the invoice is sent', () => {
++    expect(isOverdue({ status: 'draft', due_date: '2026-12-18' }, '2026-12-19')).toBe(false)
++    expect(isOverdue({ status: 'paid', due_date: '2026-12-18' }, '2026-12-19')).toBe(false)
++  })
++
++  it('returns false when there is no due date', () => {
++    expect(isOverdue({ status: 'sent', due_date: null }, '2026-12-19')).toBe(false)
++  })
++})
+diff --git a/src/lib/dates.ts b/src/lib/dates.ts
+index 1387682..a84a70a 100644
+--- a/src/lib/dates.ts
++++ b/src/lib/dates.ts
+@@ -7,3 +7,12 @@ export function daysBetween(from: string, to: string): number {
+   if (Number.isNaN(a) || Number.isNaN(b)) throw new RangeError(`Invalid date: ${from} or ${to}`)
+   return Math.round((b - a) / DAY_MS)
+ }
++
++export function isOverdue(
++  invoice: { status: string; due_date: string | null },
++  today: string,
++): boolean {
++  return invoice.status === 'sent'
++    && invoice.due_date !== null
++    && invoice.due_date < today
++}

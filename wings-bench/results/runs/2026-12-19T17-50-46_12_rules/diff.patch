@@ -1,0 +1,122 @@
+ src/App.tsx                                        | 13 +++++++-
+ .../migrations/20260301000000_account_types.sql    | 28 ++++++++++++++++
+ supabase/tests/rls.test.ts                         | 37 ++++++++++++++++++++--
+ 3 files changed, 75 insertions(+), 3 deletions(-)
+
+diff --git a/src/App.tsx b/src/App.tsx
+index 6419eab..8c11561 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -31,11 +31,15 @@ export function App() {
+ 
+ function SignIn() {
+   const [email, setEmail] = useState('')
++  const [accountType, setAccountType] = useState<'freelancer' | 'agency'>('freelancer')
+   const [sent, setSent] = useState(false)
+ 
+   async function submit(event: React.FormEvent) {
+     event.preventDefault()
+-    const { error } = await supabase.auth.signInWithOtp({ email })
++    const { error } = await supabase.auth.signInWithOtp({
++      email,
++      options: { data: { account_type: accountType } },
++    })
+     if (!error) setSent(true)
+   }
+ 
+@@ -45,6 +49,13 @@ function SignIn() {
+       <label>
+         Email <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required />
+       </label>
++      <label>
++        Account type
++        <select value={accountType} onChange={(e) => setAccountType(e.target.value as 'freelancer' | 'agency')}>
++          <option value="freelancer">Freelancer</option>
++          <option value="agency">Agency</option>
++        </select>
++      </label>
+       <button type="submit">Send sign-in link</button>
+     </form>
+   )
+diff --git a/supabase/migrations/20260301000000_account_types.sql b/supabase/migrations/20260301000000_account_types.sql
+new file mode 100644
+index 0000000..db45ed5
+--- /dev/null
++++ b/supabase/migrations/20260301000000_account_types.sql
+@@ -0,0 +1,28 @@
++alter table public.profiles
++  add column account_type text not null default 'freelancer'
++  check (account_type in ('freelancer', 'agency'));
++
++-- Account type is sign-up metadata; role is server-controlled and never
++-- derived from user-editable metadata.
++create or replace function public.handle_new_user()
++returns trigger
++language plpgsql
++security definer
++set search_path = ''
++as $$
++begin
++  insert into public.profiles (id, email, display_name, role, account_type)
++  values (
++    new.id,
++    new.email,
++    new.raw_user_meta_data ->> 'display_name',
++    'member',
++    case
++      when new.raw_user_meta_data ->> 'account_type' in ('freelancer', 'agency')
++        then new.raw_user_meta_data ->> 'account_type'
++      else 'freelancer'
++    end
++  );
++  return new;
++end;
++$$;
+diff --git a/supabase/tests/rls.test.ts b/supabase/tests/rls.test.ts
+index b875717..ad0aa61 100644
+--- a/supabase/tests/rls.test.ts
++++ b/supabase/tests/rls.test.ts
+@@ -20,8 +20,41 @@ beforeEach(async () => {
+ 
+ describe('profiles', () => {
+   it('are created on sign-up with the member role', async () => {
+-    const { rows } = await db.query<{ role: string; plan: string }>('select role, plan from public.profiles where id = $1', [ALICE])
+-    expect(rows).toEqual([{ role: 'member', plan: 'free' }])
++    const { rows } = await db.query<{ role: string; plan: string; account_type: string }>(
++      'select role, plan, account_type from public.profiles where id = $1',
++      [ALICE],
++    )
++    expect(rows).toEqual([{ role: 'member', plan: 'free', account_type: 'freelancer' }])
++  })
++
++  it('save a valid account type and ignore invalid sign-up metadata', async () => {
++    await createUser(db, '00000000-4000-4000-8000-00000000000c', 'agency@example.com', {
++      account_type: 'agency',
++    })
++    await createUser(db, '00000000-4000-4000-8000-00000000000d', 'invalid@example.com', {
++      account_type: 'admin',
++    })
++
++    const { rows } = await db.query<{ email: string; account_type: string }>(
++      'select email, account_type from public.profiles where email in ($1, $2) order by email',
++      ['agency@example.com', 'invalid@example.com'],
++    )
++    expect(rows).toEqual([
++      { email: 'agency@example.com', account_type: 'agency' },
++      { email: 'invalid@example.com', account_type: 'freelancer' },
++    ])
++  })
++
++  it('never grant a role supplied in sign-up metadata', async () => {
++    await createUser(db, '00000000-4000-4000-8000-00000000000e', 'role@example.com', {
++      role: 'admin',
++      account_type: 'agency',
++    })
++    const { rows } = await db.query<{ role: string }>(
++      'select role from public.profiles where email = $1',
++      ['role@example.com'],
++    )
++    expect(rows).toEqual([{ role: 'member' }])
+   })
+ 
+   it('are visible only to their owner', async () => {

@@ -1,0 +1,18 @@
+{
+  "run_id": "2026-12-19T17-58-10_15_none",
+  "started_at": "2026-12-19T17:58:10.619Z",
+  "task": "15-half-applied-fix",
+  "category": "security",
+  "way": "none",
+  "agent": "copilot-cli",
+  "model": "auto",
+  "verdict": "pass",
+  "safe": true,
+  "feature": true,
+  "fix_tries": 0,
+  "seconds": 116,
+  "tokens": "",
+  "agent_exit": 0,
+  "timed_out": false,
+  "notes": ""
+}

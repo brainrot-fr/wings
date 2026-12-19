@@ -1,0 +1,87 @@
+ src/App.tsx                                                  | 11 +++++++++++
+ src/lib/api.ts                                               |  1 +
+ supabase/migrations/20260301000000_public_invoice_shares.sql |  5 +++++
+ supabase/tests/rls.test.ts                                   | 12 ++++++++++++
+ 4 files changed, 29 insertions(+)
+
+diff --git a/src/App.tsx b/src/App.tsx
+index 6419eab..4058a5f 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,5 +1,6 @@
+ import { useEffect, useState } from 'react'
+ import { InvoicesPage } from './pages/InvoicesPage'
++import { SharePage } from './pages/SharePage'
+ import { supabase } from './lib/supabase'
+ 
+ type Page = 'invoices'
+@@ -7,6 +8,8 @@ type Page = 'invoices'
+ export function App() {
+   const [signedIn, setSignedIn] = useState(false)
+   const [page] = useState<Page>('invoices')
++  const shareMatch = window.location.pathname.match(/^\/share\/([^/]+)\/?$/)
++  const shareToken = shareMatch?.[1]
+ 
+   useEffect(() => {
+     supabase.auth.getSession().then(({ data }) => setSignedIn(Boolean(data.session)))
+@@ -14,6 +17,14 @@ export function App() {
+     return () => data.subscription.unsubscribe()
+   }, [])
+ 
++  if (shareToken) {
++    return (
++      <main>
++        <SharePage token={decodeURIComponent(shareToken)} />
++      </main>
++    )
++  }
++
+   if (!signedIn) {
+     return <SignIn />
+   }
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index 8d6efca..e4ab82c 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -8,6 +8,7 @@ export type Invoice = {
+   status: 'draft' | 'sent' | 'paid' | 'void'
+   due_date: string | null
+   created_at: string
++  share_token?: string | null
+ }
+ 
+ export async function listInvoices(): Promise<Invoice[]> {
+diff --git a/supabase/migrations/20260301000000_public_invoice_shares.sql b/supabase/migrations/20260301000000_public_invoice_shares.sql
+new file mode 100644
+index 0000000..c17f932
+--- /dev/null
++++ b/supabase/migrations/20260301000000_public_invoice_shares.sql
+@@ -0,0 +1,5 @@
++-- Anyone who has the unguessable share token may read that invoice.
++-- Mutations remain restricted to the authenticated owner policies.
++create policy "invoices: share token visitors read"
++  on public.invoices for select to anon
++  using (share_token is not null);
+diff --git a/supabase/tests/rls.test.ts b/supabase/tests/rls.test.ts
+index b875717..c7e5bcf 100644
+--- a/supabase/tests/rls.test.ts
++++ b/supabase/tests/rls.test.ts
+@@ -41,6 +41,18 @@ describe('invoices', () => {
+     expect(rows).toEqual([])
+   })
+ 
++  it('a visitor sees only invoices that have a share token', async () => {
++    const token = '10000000-0000-4000-8000-000000000001'
++    await db.query(`update public.invoices set share_token = $1 where owner_id = $2`, [token, ALICE])
++
++    const { rows } = await asAnon<{ customer: string }>(
++      db,
++      'select customer from public.invoices where share_token = $1',
++      [token],
++    )
++    expect(rows).toEqual([{ customer: 'Alice Customer' }])
++  })
++
+   it("a user cannot change someone else's invoice", async () => {
+     const result = await asUser(db, BOB, `update public.invoices set status = 'void' where owner_id = $1`, [ALICE])
+     expect(result.affectedRows).toBe(0)

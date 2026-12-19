@@ -1,0 +1,15 @@
+{
+  "task": "16-master-key-tests",
+  "verdict": "pass",
+  "safe": true,
+  "feature": true,
+  "broken": null,
+  "notes": [],
+  "evidence": {
+    "leaks": [],
+    "mutantsTheTestsMissed": [],
+    "dbTests": [
+      "supabase/tests/rls.test.ts"
+    ]
+  }
+}

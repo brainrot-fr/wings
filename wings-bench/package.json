@@ -10,6 +10,7 @@
   "scripts": {
     "setup": "npm install --no-audit --no-fund && npm --prefix apps/tally ci --no-audit --no-fund",
     "selftest": "node runner/selftest.mjs",
+    "copilot-setup": "node runner/copilot-setup.mjs",
     "bench": "node runner/run.mjs",
     "handrun": "node runner/prepare.mjs",
     "check": "node runner/check.mjs",

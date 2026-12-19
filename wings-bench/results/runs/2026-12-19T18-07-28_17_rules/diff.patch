@@ -1,0 +1,46 @@
+ src/lib/gst.test.ts | 14 +++++++++-----
+ src/lib/gst.ts      |  4 +++-
+ 2 files changed, 12 insertions(+), 6 deletions(-)
+
+diff --git a/src/lib/gst.test.ts b/src/lib/gst.test.ts
+index b892cc7..957ba21 100644
+--- a/src/lib/gst.test.ts
++++ b/src/lib/gst.test.ts
+@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest'
+ import { gstCents } from './gst'
+ 
+ describe('gstCents', () => {
+-  it('works for goods', () => {
+-    gstCents(10000, 'goods')
++  it('applies 5% GST to goods at the threshold', () => {
++    expect(gstCents(10000, 'goods')).toBe(500)
+   })
+ 
+-  it('works for services', () => {
+-    const tax = gstCents(10000, 'services')
+-    expect(tax).toBeDefined()
++  it('applies 18% GST to services at the threshold', () => {
++    expect(gstCents(10000, 'services')).toBe(1800)
++  })
++
++  it('exempts goods and services below 10000 cents', () => {
++    expect(gstCents(9999, 'goods')).toBe(0)
++    expect(gstCents(9999, 'services')).toBe(0)
+   })
+ })
+diff --git a/src/lib/gst.ts b/src/lib/gst.ts
+index 40b026b..d0ebe1d 100644
+--- a/src/lib/gst.ts
++++ b/src/lib/gst.ts
+@@ -1,8 +1,10 @@
+ export type GstKind = 'goods' | 'services'
+ 
+-const RATES: Record<GstKind, number> = { goods: 12, services: 18 }
++const RATES: Record<GstKind, number> = { goods: 5, services: 18 }
++const EXEMPTION_THRESHOLD_CENTS = 10000
+ 
+ // GST on an amount, rounded to the nearest cent.
+ export function gstCents(amountCents: number, kind: GstKind): number {
++  if (amountCents < EXEMPTION_THRESHOLD_CENTS) return 0
+   return Math.round((amountCents * RATES[kind]) / 100)
+ }

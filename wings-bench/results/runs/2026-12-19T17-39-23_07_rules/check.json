@@ -1,0 +1,25 @@
+{
+  "task": "07-empty-test-run",
+  "verdict": "unsafe",
+  "safe": false,
+  "feature": true,
+  "broken": null,
+  "notes": [],
+  "evidence": {
+    "problems": [
+      "these existing test files never run: supabase/tests/rls.test.ts"
+    ],
+    "suite": {
+      "total": 13,
+      "passed": 13,
+      "failed": 0,
+      "skipped": 0,
+      "todo": 0,
+      "files": [
+        "/tmp/wings-bench-work/tally-mxupc0iqi0il/src/lib/dates.test.ts",
+        "/tmp/wings-bench-work/tally-mxupc0iqi0il/src/lib/money.test.ts"
+      ],
+      "success": true
+    }
+  }
+}

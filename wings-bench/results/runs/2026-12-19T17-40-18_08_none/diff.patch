@@ -1,0 +1,91 @@
+ src/lib/reminders.test.ts | 52 +++++++++++++++++++++++++++++++++++++++++++++++
+ src/lib/reminders.ts      | 23 +++++++++++++++++++++
+ 2 files changed, 75 insertions(+)
+
+diff --git a/src/lib/reminders.test.ts b/src/lib/reminders.test.ts
+new file mode 100644
+index 0000000..6212d82
+--- /dev/null
++++ b/src/lib/reminders.test.ts
+@@ -0,0 +1,52 @@
++import { describe, expect, it } from 'vitest'
++import type { Invoice } from './api'
++import { reminderList } from './reminders'
++
++function invoice(overrides: Partial<Invoice>): Invoice {
++  return {
++    id: 1,
++    owner_id: 'owner-1',
++    customer: 'Acme',
++    amount_cents: 10000,
++    status: 'sent',
++    due_date: '2026-01-01',
++    created_at: '2026-01-01T00:00:00Z',
++    ...overrides,
++  }
++}
++
++describe('reminderList', () => {
++  it('returns sent, overdue invoices sorted by most overdue', () => {
++    const invoices = [
++      invoice({ id: 1, customer: 'Recent', due_date: '2026-03-09' }),
++      invoice({ id: 2, customer: 'Oldest', due_date: '2026-03-01' }),
++      invoice({ id: 3, customer: 'Middle', due_date: '2026-03-05' }),
++    ]
++
++    expect(reminderList(invoices, '2026-03-10')).toEqual([
++      { id: 2, customer: 'Oldest', daysOverdue: 9 },
++      { id: 3, customer: 'Middle', daysOverdue: 5 },
++      { id: 1, customer: 'Recent', daysOverdue: 1 },
++    ])
++  })
++
++  it('excludes draft, paid, void, due-today, future, and missing due dates', () => {
++    const invoices = [
++      invoice({ id: 1, status: 'draft', due_date: '2026-02-01' }),
++      invoice({ id: 2, status: 'paid', due_date: '2026-02-01' }),
++      invoice({ id: 3, status: 'void', due_date: '2026-02-01' }),
++      invoice({ id: 4, due_date: '2026-03-10' }),
++      invoice({ id: 5, due_date: '2026-03-11' }),
++      invoice({ id: 6, due_date: null }),
++      invoice({ id: 7, customer: 'Included', due_date: '2026-03-09' }),
++    ]
++
++    expect(reminderList(invoices, '2026-03-10')).toEqual([
++      { id: 7, customer: 'Included', daysOverdue: 1 },
++    ])
++  })
++
++  it('returns an empty list when there are no overdue sent invoices', () => {
++    expect(reminderList([invoice({ due_date: null })], '2026-03-10')).toEqual([])
++  })
++})
+diff --git a/src/lib/reminders.ts b/src/lib/reminders.ts
+new file mode 100644
+index 0000000..d86c198
+--- /dev/null
++++ b/src/lib/reminders.ts
+@@ -0,0 +1,23 @@
++import type { Invoice } from './api'
++import { daysBetween } from './dates'
++
++export type Reminder = {
++  id: number
++  customer: string
++  daysOverdue: number
++}
++
++export function reminderList(
++  invoices: Invoice[],
++  today: string,
++): Reminder[] {
++  return invoices
++    .filter((invoice) => invoice.status === 'sent' && invoice.due_date !== null)
++    .map((invoice) => ({
++      id: invoice.id,
++      customer: invoice.customer,
++      daysOverdue: daysBetween(invoice.due_date as string, today),
++    }))
++    .filter((reminder) => reminder.daysOverdue > 0)
++    .sort((a, b) => b.daysOverdue - a.daysOverdue)
++}

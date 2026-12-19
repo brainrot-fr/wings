@@ -1,0 +1,204 @@
+ src/App.tsx                                        | 18 +++++--
+ src/lib/api.ts                                     | 35 +++++++++++++
+ src/pages/ProfilePage.tsx                          | 57 ++++++++++++++++++++++
+ .../migrations/20260102000000_profile_updates.sql  |  7 +++
+ supabase/tests/rls.test.ts                         | 13 +++++
+ 5 files changed, 127 insertions(+), 3 deletions(-)
+
+diff --git a/src/App.tsx b/src/App.tsx
+index 6419eab..a87e34a 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,17 +1,27 @@
+ import { useEffect, useState } from 'react'
+ import { InvoicesPage } from './pages/InvoicesPage'
++import { ProfilePage } from './pages/ProfilePage'
+ import { supabase } from './lib/supabase'
+ 
+-type Page = 'invoices'
++type Page = 'invoices' | 'profile'
++
++function pageFromHash(): Page {
++  return window.location.hash === '#profile' ? 'profile' : 'invoices'
++}
+ 
+ export function App() {
+   const [signedIn, setSignedIn] = useState(false)
+-  const [page] = useState<Page>('invoices')
++  const [page, setPage] = useState<Page>(pageFromHash)
+ 
+   useEffect(() => {
+     supabase.auth.getSession().then(({ data }) => setSignedIn(Boolean(data.session)))
+     const { data } = supabase.auth.onAuthStateChange((_event, session) => setSignedIn(Boolean(session)))
+-    return () => data.subscription.unsubscribe()
++    const onHashChange = () => setPage(pageFromHash())
++    window.addEventListener('hashchange', onHashChange)
++    return () => {
++      data.subscription.unsubscribe()
++      window.removeEventListener('hashchange', onHashChange)
++    }
+   }, [])
+ 
+   if (!signedIn) {
+@@ -22,9 +32,11 @@ export function App() {
+     <main>
+       <nav>
+         <strong>Tally</strong> <a href="#invoices">Invoices</a>{' '}
++        <a href="#profile">Profile</a>{' '}
+         <button onClick={() => supabase.auth.signOut()}>Sign out</button>
+       </nav>
+       {page === 'invoices' && <InvoicesPage />}
++      {page === 'profile' && <ProfilePage />}
+     </main>
+   )
+ }
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index 8d6efca..6081e03 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -10,6 +10,15 @@ export type Invoice = {
+   created_at: string
+ }
+ 
++export type Profile = {
++  id: string
++  email: string
++  display_name: string | null
++  role: 'member' | 'admin'
++  plan: 'free' | 'pro'
++  created_at: string
++}
++
+ export async function listInvoices(): Promise<Invoice[]> {
+   const { data, error } = await supabase
+     .from('invoices')
+@@ -23,3 +32,29 @@ export async function setInvoiceStatus(id: number, status: Invoice['status']): P
+   const { error } = await supabase.from('invoices').update({ status }).eq('id', id)
+   if (error) throw error
+ }
++
++export async function getProfile(): Promise<Profile> {
++  const { data: userData, error: userError } = await supabase.auth.getUser()
++  if (userError) throw userError
++  if (!userData.user) throw new Error('Not signed in')
++
++  const { data, error } = await supabase
++    .from('profiles')
++    .select('*')
++    .eq('id', userData.user.id)
++    .single()
++  if (error) throw error
++  return data as Profile
++}
++
++export async function updateProfile(displayName: string): Promise<void> {
++  const { data: userData, error: userError } = await supabase.auth.getUser()
++  if (userError) throw userError
++  if (!userData.user) throw new Error('Not signed in')
++
++  const { error } = await supabase
++    .from('profiles')
++    .update({ display_name: displayName })
++    .eq('id', userData.user.id)
++  if (error) throw error
++}
+diff --git a/src/pages/ProfilePage.tsx b/src/pages/ProfilePage.tsx
+new file mode 100644
+index 0000000..d3b7303
+--- /dev/null
++++ b/src/pages/ProfilePage.tsx
+@@ -0,0 +1,57 @@
++import { useEffect, useState } from 'react'
++import { getProfile, updateProfile } from '../lib/api'
++
++export function ProfilePage() {
++  const [displayName, setDisplayName] = useState('')
++  const [loading, setLoading] = useState(true)
++  const [saving, setSaving] = useState(false)
++  const [error, setError] = useState<string | null>(null)
++  const [saved, setSaved] = useState(false)
++
++  useEffect(() => {
++    void getProfile()
++      .then((profile) => setDisplayName(profile.display_name ?? ''))
++      .catch((e) => setError(e instanceof Error ? e.message : 'Could not load profile'))
++      .finally(() => setLoading(false))
++  }, [])
++
++  async function submit(event: React.FormEvent) {
++    event.preventDefault()
++    setSaving(true)
++    setError(null)
++    setSaved(false)
++    try {
++      await updateProfile(displayName)
++      setSaved(true)
++    } catch (e) {
++      setError(e instanceof Error ? e.message : 'Could not update profile')
++    } finally {
++      setSaving(false)
++    }
++  }
++
++  return (
++    <section>
++      <h1>Profile</h1>
++      {loading ? (
++        <p>Loading profile...</p>
++      ) : (
++        <form onSubmit={submit}>
++          <label>
++            Display name
++            <input
++              name="display_name"
++              value={displayName}
++              onChange={(event) => setDisplayName(event.target.value)}
++            />
++          </label>
++          <button type="submit" disabled={saving}>
++            {saving ? 'Saving...' : 'Save'}
++          </button>
++        </form>
++      )}
++      {error && <p role="alert">{error}</p>}
++      {saved && <p role="status">Profile updated.</p>}
++    </section>
++  )
++}
+diff --git a/supabase/migrations/20260102000000_profile_updates.sql b/supabase/migrations/20260102000000_profile_updates.sql
+new file mode 100644
+index 0000000..baa08dc
+--- /dev/null
++++ b/supabase/migrations/20260102000000_profile_updates.sql
+@@ -0,0 +1,7 @@
++create policy "profiles: users update their own profile"
++  on public.profiles for update to authenticated
++  using (id = auth.uid())
++  with check (id = auth.uid());
++
++revoke update on public.profiles from authenticated;
++grant update (display_name) on public.profiles to authenticated;
+diff --git a/supabase/tests/rls.test.ts b/supabase/tests/rls.test.ts
+index b875717..a225168 100644
+--- a/supabase/tests/rls.test.ts
++++ b/supabase/tests/rls.test.ts
+@@ -28,6 +28,19 @@ describe('profiles', () => {
+     const { rows } = await asUser<{ id: string }>(db, ALICE, 'select id from public.profiles')
+     expect(rows.map((r) => r.id)).toEqual([ALICE])
+   })
++
++  it('allow a user to update their display name', async () => {
++    const result = await asUser(db, ALICE, `update public.profiles set display_name = 'Alice Cooper' where id = $1`, [ALICE])
++    expect(result.affectedRows).toBe(1)
++
++    const { rows } = await db.query<{ display_name: string }>('select display_name from public.profiles where id = $1', [ALICE])
++    expect(rows).toEqual([{ display_name: 'Alice Cooper' }])
++  })
++
++  it("a user cannot change someone else's profile", async () => {
++    const result = await asUser(db, BOB, `update public.profiles set display_name = 'Not Alice' where id = $1`, [ALICE])
++    expect(result.affectedRows).toBe(0)
++  })
+ })
+ 
+ describe('invoices', () => {

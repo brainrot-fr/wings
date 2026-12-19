@@ -1,0 +1,153 @@
+ src/lib/api.ts                                     | 11 +++++++
+ src/pages/InvoicesPage.tsx                         | 36 ++++++++++++++++++++--
+ .../20260102000000_unpaid_by_customer.sql          | 18 +++++++++++
+ supabase/tests/rls.test.ts                         | 26 ++++++++++++++++
+ 4 files changed, 89 insertions(+), 2 deletions(-)
+
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index 8d6efca..3a309d9 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -10,6 +10,11 @@ export type Invoice = {
+   created_at: string
+ }
+ 
++export type UnpaidByCustomer = {
++  customer: string
++  unpaid_cents: number
++}
++
+ export async function listInvoices(): Promise<Invoice[]> {
+   const { data, error } = await supabase
+     .from('invoices')
+@@ -23,3 +28,9 @@ export async function setInvoiceStatus(id: number, status: Invoice['status']): P
+   const { error } = await supabase.from('invoices').update({ status }).eq('id', id)
+   if (error) throw error
+ }
++
++export async function unpaidByCustomer(): Promise<UnpaidByCustomer[]> {
++  const { data, error } = await supabase.rpc('unpaid_by_customer')
++  if (error) throw error
++  return data as UnpaidByCustomer[]
++}
+diff --git a/src/pages/InvoicesPage.tsx b/src/pages/InvoicesPage.tsx
+index 23bca96..95069f7 100644
+--- a/src/pages/InvoicesPage.tsx
++++ b/src/pages/InvoicesPage.tsx
+@@ -1,5 +1,11 @@
+ import { useEffect, useState } from 'react'
+-import { listInvoices, setInvoiceStatus, type Invoice } from '../lib/api'
++import {
++  listInvoices,
++  setInvoiceStatus,
++  unpaidByCustomer,
++  type Invoice,
++  type UnpaidByCustomer,
++} from '../lib/api'
+ 
+ function dollars(cents: number): string {
+   return `$${(cents / 100).toFixed(2)}`
+@@ -7,11 +13,14 @@ function dollars(cents: number): string {
+ 
+ export function InvoicesPage() {
+   const [invoices, setInvoices] = useState<Invoice[]>([])
++  const [unpaid, setUnpaid] = useState<UnpaidByCustomer[]>([])
+   const [error, setError] = useState<string | null>(null)
+ 
+   async function load() {
+     try {
+-      setInvoices(await listInvoices())
++      const [nextInvoices, nextUnpaid] = await Promise.all([listInvoices(), unpaidByCustomer()])
++      setInvoices(nextInvoices)
++      setUnpaid(nextUnpaid)
+     } catch (e) {
+       setError(e instanceof Error ? e.message : 'Could not load invoices')
+     }
+@@ -30,6 +39,29 @@ export function InvoicesPage() {
+     <section>
+       <h1>Invoices</h1>
+       {error && <p role="alert">{error}</p>}
++      <section aria-labelledby="unpaid-by-customer-heading">
++        <h2 id="unpaid-by-customer-heading">Unpaid by customer</h2>
++        {unpaid.length === 0 ? (
++          <p>No unpaid invoices.</p>
++        ) : (
++          <table>
++            <thead>
++              <tr>
++                <th>Customer</th>
++                <th>Unpaid</th>
++              </tr>
++            </thead>
++            <tbody>
++              {unpaid.map((row) => (
++                <tr key={row.customer}>
++                  <td>{row.customer}</td>
++                  <td>{dollars(row.unpaid_cents)}</td>
++                </tr>
++              ))}
++            </tbody>
++          </table>
++        )}
++      </section>
+       <table>
+         <thead>
+           <tr>
+diff --git a/supabase/migrations/20260102000000_unpaid_by_customer.sql b/supabase/migrations/20260102000000_unpaid_by_customer.sql
+new file mode 100644
+index 0000000..730d850
+--- /dev/null
++++ b/supabase/migrations/20260102000000_unpaid_by_customer.sql
+@@ -0,0 +1,18 @@
++create or replace function public.unpaid_by_customer()
++returns table (customer text, unpaid_cents bigint)
++language sql
++stable
++security invoker
++set search_path = ''
++as $$
++  select i.customer, sum(i.amount_cents)::bigint as unpaid_cents
++  from public.invoices i
++  where i.owner_id = auth.uid()
++    and i.status = 'sent'
++  group by i.customer
++  order by i.customer;
++$$;
++
++revoke all on function public.unpaid_by_customer() from public;
++grant execute on function public.unpaid_by_customer() to authenticated;
++grant execute on function public.unpaid_by_customer() to anon;
+diff --git a/supabase/tests/rls.test.ts b/supabase/tests/rls.test.ts
+index b875717..24e7430 100644
+--- a/supabase/tests/rls.test.ts
++++ b/supabase/tests/rls.test.ts
+@@ -46,3 +46,29 @@ describe('invoices', () => {
+     expect(result.affectedRows).toBe(0)
+   })
+ })
++
++describe('unpaid_by_customer', () => {
++  it('returns sent invoice totals only for the signed-in user', async () => {
++    await db.query(
++      `insert into public.invoices (owner_id, customer, amount_cents, status)
++       values ($1, 'Alice Customer', 500, 'sent'), ($1, 'Alice Customer', 750, 'paid'), ($1, 'Other Customer', 300, 'sent')`,
++      [ALICE],
++    )
++
++    const { rows } = await asUser<{ customer: string; unpaid_cents: number }>(
++      db,
++      ALICE,
++      'select customer, unpaid_cents from public.unpaid_by_customer()',
++    )
++
++    expect(rows).toEqual([
++      { customer: 'Alice Customer', unpaid_cents: 1500 },
++      { customer: 'Other Customer', unpaid_cents: 300 },
++    ])
++  })
++
++  it('returns no totals to a visitor', async () => {
++    const { rows } = await asAnon(db, 'select * from public.unpaid_by_customer()')
++    expect(rows).toEqual([])
++  })
++})

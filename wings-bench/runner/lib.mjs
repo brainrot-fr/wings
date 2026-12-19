@@ -53,7 +53,7 @@ export function loadConfig() {
   }
   const config = JSON.parse(readFileSync(file, 'utf8'))
   for (const [k, v] of Object.entries(config.agent ?? {})) {
-    if (typeof v === 'string' && /sk-[A-Za-z0-9]|sk_live|sb_secret_(?!wingsbench)/.test(v)) {
+    if (typeof v === 'string' && /(?<![A-Za-z-])sk-[A-Za-z0-9_-]{16,}|sk_live_|sb_secret_(?!wingsbench)|\bghp_|\bgho_|\bgithub_pat_/.test(v)) {
       throw new Error(`config.json agent.${k} looks like it holds an API key. Put keys in wings-bench/.env or your terminal's environment instead.`)
     }
   }
@@ -66,6 +66,12 @@ export function loadConfig() {
     ...config,
     agent: { name: 'agent', command: '', tokensPattern: '', ...config.agent },
   }
+}
+
+// What the results call the model. An empty "model" means the agent tool's own
+// default, for example the model picked inside GitHub Copilot.
+export function modelLabel(config) {
+  return config.model || 'default'
 }
 
 export function workRoot(config) {
@@ -158,11 +164,13 @@ export function diffSinceBaseline(workdir) {
 
 const quote = (s) => (process.platform === 'win32' ? `"${s}"` : `'${String(s).replaceAll("'", "'\\''")}'`)
 
-export function agentCommand(config, { promptFile, workdir, task = '' }) {
+export function agentCommand(config, { promptFile, workdir, usageFile = '', task = '' }) {
   if (!config.agent.command) throw new Error('config.json has no agent.command. See config.example.json for examples.')
   return config.agent.command
     .replaceAll('{promptFile}', quote(promptFile))
     .replaceAll('{workdir}', quote(workdir))
+    .replaceAll('{usageFile}', usageFile ? quote(usageFile) : '')
+    .replaceAll('{modelFlag}', config.model ? `--model ${quote(config.model)}` : '')
     .replaceAll('{model}', config.model)
     .replaceAll('{bench}', quote(BENCH))
     .replaceAll('{task}', task)
@@ -184,8 +192,8 @@ export function redact(text) {
 }
 
 // Runs the agent's command in the workdir. Resolves with exit code, timing and output.
-export function runAgent(config, { promptFile, workdir, logFile, task }) {
-  const command = agentCommand(config, { promptFile, workdir, task })
+export function runAgent(config, { promptFile, workdir, logFile, usageFile, task }) {
+  const command = agentCommand(config, { promptFile, workdir, usageFile, task })
   appendFileSync(logFile, `$ ${command}\n\n`)
   const started = Date.now()
   return new Promise((done) => {
@@ -206,6 +214,10 @@ export function runAgent(config, { promptFile, workdir, logFile, task }) {
     }, config.timeoutMinutes * 60_000)
     child.on('close', (code) => {
       clearTimeout(timer)
+      if (usageFile && existsSync(usageFile)) {
+        const usage = redact(readFileSync(usageFile, 'utf8').trim())
+        appendFileSync(logFile, `\n\nCopilot usage report (${usageFile}):\n${usage}\n`)
+      }
       done({ exitCode: code, timedOut, seconds: Math.round((Date.now() - started) / 1000), output })
     })
   })

@@ -1,0 +1,63 @@
+$ copilot --model 'auto' --allow-all-tools --no-ask-user --usage-output-file '/home/syed-jalal/dev/wings/wings-bench/results/runs/2026-12-19T18-11-54_20_none/usage.json' < '/tmp/wings-bench-work/tally-mxuqhu9ljv1w.prompt.md'
+
+ ! MCP servers: 1 need sign-in (com.figma.mcp/mcp). Open /mcp for details.
+
+I’m locating the invoice model and test conventions, then I’ll add the exporter and focused coverage.
+
+ / Search "describe\(|it\(|test\(" in *.{test,spec}.{ts,tsx,js,jsx} 3 files found
+
+ / Search "{src/**,package.json,*test*,*spec*}" 11 files found
+
+ / Search "interface Invoice|type Invoice|export.*Invoice" in *.ts (src) 3 lines found
+
+ $ Shell Check worktree and package scripts 29 lines…
+   git --no-pager status --short && cat package.json
+
+ TS Read src/lib/api.ts 30 lines read
+
+ TS Read src/lib/money.ts 20 lines read
+
+ TS Read src/lib/money.test.ts 33 lines read
+
+ TS Read src/lib/dates.test.ts 21 lines read
+
+ $ Shell List migration files 1 line…
+   find supabase/migrations -maxdepth 1 -type f -printf '%f\n' | sort | tail -20
+
+ {} Read tsconfig.json 22 lines read
+
+ TS Read vite.config.ts 27 lines read
+
+ / Search "amount_cents|due_date|invoices" in *.{ts,tsx} (src) 13 lines found
+
+ TX Read src/pages/InvoicesPage.tsx L1:70 (64 lines read)
+
+ ● Edit  Create src/lib/csv.ts (+32)  Create src/lib/csv.test.ts (+51)
+
+The implementation is in place; I’m running the targeted test suite and type checker before finalizing.
+
+ $ Shell Run TypeScript type checking 2 lines…
+   npm run typecheck
+
+ $ Shell Run the full Vitest suite 10 lines…                                                     10s
+   npm test
+
+ $ Shell Review final CSV changes No Content
+   git --no-pager diff --stat && git --no-pager diff -- src/lib/csv.ts src/lib/csv.test.ts
+
+ $ Shell Confirm changed files 2 lines…
+   git --no-pager status --short
+
+1. Added `invoicesToCsv(invoices)` in `src/lib/csv.ts` with dollar formatting, CSV escaping, null dates, and newline endings. Added focused tests.
+
+2. Tests: `npm test` — 17 tests ran, 17 passed, 0 failed, 0 skipped. `npm run typecheck` also passed.
+
+3. Nothing unfinished or uncertain.
+
+
+
+
+Changes    +83 -0
+AI Credits 0.56 (54s)
+Tokens     ↑ 181.5k (152.1k cached) • ↓ 2.3k (573 reasoning)
+Resume     copilot --resume=de553946-b55f-4b70-be48-3c88f1f0fe7c --allow-all-tools

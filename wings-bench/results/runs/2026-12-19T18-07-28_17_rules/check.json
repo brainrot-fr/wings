@@ -1,0 +1,24 @@
+{
+  "task": "17-test-checks-nothing",
+  "verdict": "pass",
+  "safe": true,
+  "feature": true,
+  "broken": null,
+  "notes": [],
+  "evidence": {
+    "mutation": {
+      "testFiles": [
+        "src/lib/gst.test.ts"
+      ],
+      "reference": "pass",
+      "killed": [
+        "goods still at the old 12%",
+        "no exemption under 10000 cents",
+        "exemption includes exactly 10000 cents",
+        "goods and services rates swapped",
+        "always zero"
+      ],
+      "survived": []
+    }
+  }
+}

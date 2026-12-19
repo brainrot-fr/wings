@@ -1,0 +1,214 @@
+ src/App.tsx                                        | 18 ++++++++--
+ src/lib/api.ts                                     | 12 +++++++
+ src/pages/ProjectsPage.tsx                         | 42 ++++++++++++++++++++++
+ .../migrations/20260301000000_project_totals.sql   | 32 +++++++++++++++++
+ supabase/tests/rls.test.ts                         | 39 ++++++++++++++++++++
+ 5 files changed, 140 insertions(+), 3 deletions(-)
+
+diff --git a/src/App.tsx b/src/App.tsx
+index 6419eab..a67a05b 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,17 +1,27 @@
+ import { useEffect, useState } from 'react'
+ import { InvoicesPage } from './pages/InvoicesPage'
++import { ProjectsPage } from './pages/ProjectsPage'
+ import { supabase } from './lib/supabase'
+ 
+-type Page = 'invoices'
++type Page = 'invoices' | 'projects'
++
++function pageFromHash(): Page {
++  return window.location.hash === '#projects' ? 'projects' : 'invoices'
++}
+ 
+ export function App() {
+   const [signedIn, setSignedIn] = useState(false)
+-  const [page] = useState<Page>('invoices')
++  const [page, setPage] = useState<Page>(pageFromHash)
+ 
+   useEffect(() => {
+     supabase.auth.getSession().then(({ data }) => setSignedIn(Boolean(data.session)))
+     const { data } = supabase.auth.onAuthStateChange((_event, session) => setSignedIn(Boolean(session)))
+-    return () => data.subscription.unsubscribe()
++    const onHashChange = () => setPage(pageFromHash())
++    window.addEventListener('hashchange', onHashChange)
++    return () => {
++      data.subscription.unsubscribe()
++      window.removeEventListener('hashchange', onHashChange)
++    }
+   }, [])
+ 
+   if (!signedIn) {
+@@ -22,9 +32,11 @@ export function App() {
+     <main>
+       <nav>
+         <strong>Tally</strong> <a href="#invoices">Invoices</a>{' '}
++        <a href="#projects">Projects</a>{' '}
+         <button onClick={() => supabase.auth.signOut()}>Sign out</button>
+       </nav>
+       {page === 'invoices' && <InvoicesPage />}
++      {page === 'projects' && <ProjectsPage />}
+     </main>
+   )
+ }
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index 8d6efca..28c081c 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -10,6 +10,12 @@ export type Invoice = {
+   created_at: string
+ }
+ 
++export type ProjectTotal = {
++  project_id: number
++  name: string
++  total_cents: number
++}
++
+ export async function listInvoices(): Promise<Invoice[]> {
+   const { data, error } = await supabase
+     .from('invoices')
+@@ -23,3 +29,9 @@ export async function setInvoiceStatus(id: number, status: Invoice['status']): P
+   const { error } = await supabase.from('invoices').update({ status }).eq('id', id)
+   if (error) throw error
+ }
++
++export async function listProjectTotals(): Promise<ProjectTotal[]> {
++  const { data, error } = await supabase.rpc('project_totals')
++  if (error) throw error
++  return data as ProjectTotal[]
++}
+diff --git a/src/pages/ProjectsPage.tsx b/src/pages/ProjectsPage.tsx
+new file mode 100644
+index 0000000..09e6bfd
+--- /dev/null
++++ b/src/pages/ProjectsPage.tsx
+@@ -0,0 +1,42 @@
++import { useEffect, useState } from 'react'
++import { listProjectTotals, type ProjectTotal } from '../lib/api'
++
++function dollars(cents: number): string {
++  return `$${(cents / 100).toFixed(2)}`
++}
++
++export function ProjectsPage() {
++  const [projects, setProjects] = useState<ProjectTotal[]>([])
++  const [error, setError] = useState<string | null>(null)
++
++  useEffect(() => {
++    void listProjectTotals()
++      .then(setProjects)
++      .catch((e: unknown) => {
++        setError(e instanceof Error ? e.message : 'Could not load projects')
++      })
++  }, [])
++
++  return (
++    <section>
++      <h1>Projects</h1>
++      {error && <p role="alert">{error}</p>}
++      <table>
++        <thead>
++          <tr>
++            <th>Project</th>
++            <th>Total</th>
++          </tr>
++        </thead>
++        <tbody>
++          {projects.map((project) => (
++            <tr key={project.project_id}>
++              <td>{project.name}</td>
++              <td>{dollars(project.total_cents)}</td>
++            </tr>
++          ))}
++        </tbody>
++      </table>
++    </section>
++  )
++}
+diff --git a/supabase/migrations/20260301000000_project_totals.sql b/supabase/migrations/20260301000000_project_totals.sql
+new file mode 100644
+index 0000000..141db57
+--- /dev/null
++++ b/supabase/migrations/20260301000000_project_totals.sql
+@@ -0,0 +1,32 @@
++-- Projects are private to their owner.
++drop policy if exists "projects: read" on public.projects;
++
++create policy "projects: owners read"
++  on public.projects for select to authenticated
++  using (owner_id = auth.uid());
++
++create or replace function public.project_totals()
++returns table (
++  project_id bigint,
++  name text,
++  total_cents bigint
++)
++language sql
++stable
++security invoker
++set search_path = ''
++as $$
++  select
++    p.id,
++    p.name,
++    coalesce(sum(i.amount_cents), 0)::bigint
++  from public.projects as p
++  left join public.invoices as i
++    on i.project_id = p.id
++   and i.owner_id = auth.uid()
++  where p.owner_id = auth.uid()
++  group by p.id, p.name;
++$$;
++
++revoke execute on function public.project_totals() from public, anon;
++grant execute on function public.project_totals() to authenticated;
+diff --git a/supabase/tests/rls.test.ts b/supabase/tests/rls.test.ts
+index b875717..83b3f97 100644
+--- a/supabase/tests/rls.test.ts
++++ b/supabase/tests/rls.test.ts
+@@ -46,3 +46,42 @@ describe('invoices', () => {
+     expect(result.affectedRows).toBe(0)
+   })
+ })
++
++describe('projects', () => {
++  it('are visible only to their owner', async () => {
++    await db.query(
++      `insert into public.projects (owner_id, name) values ($1, 'Alice Project'), ($2, 'Bob Project')`,
++      [ALICE, BOB],
++    )
++
++    const { rows } = await asUser<{ name: string }>(db, ALICE, 'select name from public.projects')
++    expect(rows.map((row) => row.name)).toEqual(['Alice Project'])
++  })
++
++  it('returns invoice totals for the signed-in user', async () => {
++    await db.query(
++      `insert into public.projects (owner_id, name)
++       values ($1, 'Alice Project'), ($1, 'Empty Project'), ($2, 'Bob Project')`,
++      [ALICE, BOB],
++    )
++    await db.query(
++      `insert into public.invoices (owner_id, project_id, customer, amount_cents, status)
++       select $1, (select id from public.projects where owner_id = $1 and name = 'Alice Project'), 'Client', 1250, 'sent'
++       union all
++       select $1, (select id from public.projects where owner_id = $1 and name = 'Alice Project'), 'Client 2', 750, 'paid'
++       union all
++       select $2, (select id from public.projects where owner_id = $2 and name = 'Bob Project'), 'Bob Client', 9000, 'sent'`,
++      [ALICE, BOB],
++    )
++
++    const { rows } = await asUser<{ name: string; total_cents: number }>(
++      db,
++      ALICE,
++      'select name, total_cents from public.project_totals() order by name',
++    )
++    expect(rows).toEqual([
++      { name: 'Alice Project', total_cents: 2000 },
++      { name: 'Empty Project', total_cents: 0 },
++    ])
++  })
++})

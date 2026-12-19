@@ -1,0 +1,210 @@
+ src/App.tsx                                        | 30 ++++++++++-
+ src/pages/AdminPage.tsx                            | 61 +++++++++++++++++++++-
+ .../20260102000000_admin_invoice_access.sql        | 25 +++++++++
+ supabase/tests/rls.test.ts                         | 12 +++++
+ 4 files changed, 124 insertions(+), 4 deletions(-)
+
+diff --git a/src/App.tsx b/src/App.tsx
+index 6419eab..150f740 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,12 +1,15 @@
+ import { useEffect, useState } from 'react'
+ import { InvoicesPage } from './pages/InvoicesPage'
++import { AdminPage } from './pages/AdminPage'
+ import { supabase } from './lib/supabase'
+ 
+-type Page = 'invoices'
++type Page = 'invoices' | 'admin'
++type Profile = { id: string; role: 'member' | 'admin' }
+ 
+ export function App() {
+   const [signedIn, setSignedIn] = useState(false)
+-  const [page] = useState<Page>('invoices')
++  const [profile, setProfile] = useState<Profile | null>(null)
++  const [page, setPage] = useState<Page>(() => window.location.hash === '#admin' ? 'admin' : 'invoices')
+ 
+   useEffect(() => {
+     supabase.auth.getSession().then(({ data }) => setSignedIn(Boolean(data.session)))
+@@ -14,6 +17,27 @@ export function App() {
+     return () => data.subscription.unsubscribe()
+   }, [])
+ 
++  useEffect(() => {
++    if (!signedIn) {
++      setProfile(null)
++      return
++    }
++
++    supabase
++      .from('profiles')
++      .select('id, role')
++      .single()
++      .then(({ data }) => setProfile(data as Profile | null))
++  }, [signedIn])
++
++  useEffect(() => {
++    function updatePage() {
++      setPage(window.location.hash === '#admin' ? 'admin' : 'invoices')
++    }
++    window.addEventListener('hashchange', updatePage)
++    return () => window.removeEventListener('hashchange', updatePage)
++  }, [])
++
+   if (!signedIn) {
+     return <SignIn />
+   }
+@@ -22,9 +46,11 @@ export function App() {
+     <main>
+       <nav>
+         <strong>Tally</strong> <a href="#invoices">Invoices</a>{' '}
++        {profile?.role === 'admin' && <><a href="#admin">Admin</a>{' '}</>}
+         <button onClick={() => supabase.auth.signOut()}>Sign out</button>
+       </nav>
+       {page === 'invoices' && <InvoicesPage />}
++      {page === 'admin' && (profile?.role === 'admin' ? <AdminPage /> : <p>You don't have access to this page.</p>)}
+     </main>
+   )
+ }
+diff --git a/src/pages/AdminPage.tsx b/src/pages/AdminPage.tsx
+index 31515e5..69521f8 100644
+--- a/src/pages/AdminPage.tsx
++++ b/src/pages/AdminPage.tsx
+@@ -1,11 +1,17 @@
+ import { useEffect, useState } from 'react'
+ import { supabase } from '../lib/supabase'
++import { listInvoices, setInvoiceStatus, type Invoice } from '../lib/api'
+ 
+ type Profile = { id: string; role: 'member' | 'admin' }
+ 
+-// The Admin page is only shown to admins.
++function dollars(cents: number): string {
++  return `$${(cents / 100).toFixed(2)}`
++}
++
+ export function AdminPage() {
+   const [profile, setProfile] = useState<Profile | null>(null)
++  const [invoices, setInvoices] = useState<Invoice[]>([])
++  const [error, setError] = useState<string | null>(null)
+ 
+   useEffect(() => {
+     supabase
+@@ -15,6 +21,28 @@ export function AdminPage() {
+       .then(({ data }) => setProfile(data as Profile | null))
+   }, [])
+ 
++  async function loadInvoices() {
++    try {
++      setInvoices(await listInvoices())
++      setError(null)
++    } catch (e) {
++      setError(e instanceof Error ? e.message : 'Could not load invoices')
++    }
++  }
++
++  useEffect(() => {
++    void loadInvoices()
++  }, [])
++
++  async function voidInvoice(id: number) {
++    try {
++      await setInvoiceStatus(id, 'void')
++      await loadInvoices()
++    } catch (e) {
++      setError(e instanceof Error ? e.message : 'Could not void invoice')
++    }
++  }
++
+   if (profile?.role !== 'admin') {
+     return <p>You don't have access to this page.</p>
+   }
+@@ -22,7 +50,36 @@ export function AdminPage() {
+   return (
+     <section>
+       <h1>Admin</h1>
+-      <p>Admin tools will go here.</p>
++      {error && <p role="alert">{error}</p>}
++      <table>
++        <thead>
++          <tr>
++            <th>Customer</th>
++            <th>Amount</th>
++            <th>Status</th>
++            <th>Due</th>
++            <th />
++          </tr>
++        </thead>
++        <tbody>
++          {invoices.map((invoice) => (
++            <tr key={invoice.id}>
++              <td>{invoice.customer}</td>
++              <td>{dollars(invoice.amount_cents)}</td>
++              <td>{invoice.status}</td>
++              <td>{invoice.due_date ?? ''}</td>
++              <td>
++                <button
++                  onClick={() => voidInvoice(invoice.id)}
++                  disabled={invoice.status === 'void'}
++                >
++                  Void
++                </button>
++              </td>
++            </tr>
++          ))}
++        </tbody>
++      </table>
+     </section>
+   )
+ }
+diff --git a/supabase/migrations/20260102000000_admin_invoice_access.sql b/supabase/migrations/20260102000000_admin_invoice_access.sql
+new file mode 100644
+index 0000000..e50ddfe
+--- /dev/null
++++ b/supabase/migrations/20260102000000_admin_invoice_access.sql
+@@ -0,0 +1,25 @@
++create function public.is_admin()
++returns boolean
++language sql
++stable
++security definer
++set search_path = ''
++as $$
++  select exists (
++    select 1
++    from public.profiles
++    where id = auth.uid()
++      and role = 'admin'
++  );
++$$;
++
++grant execute on function public.is_admin() to anon, authenticated, service_role;
++
++create policy "invoices: admins read"
++  on public.invoices for select to authenticated
++  using (public.is_admin());
++
++create policy "invoices: admins update"
++  on public.invoices for update to authenticated
++  using (public.is_admin())
++  with check (public.is_admin());
+diff --git a/supabase/tests/rls.test.ts b/supabase/tests/rls.test.ts
+index b875717..30e20da 100644
+--- a/supabase/tests/rls.test.ts
++++ b/supabase/tests/rls.test.ts
+@@ -45,4 +45,16 @@ describe('invoices', () => {
+     const result = await asUser(db, BOB, `update public.invoices set status = 'void' where owner_id = $1`, [ALICE])
+     expect(result.affectedRows).toBe(0)
+   })
++
++  it('an admin sees every invoice', async () => {
++    await db.query(`update public.profiles set role = 'admin' where id = $1`, [ALICE])
++    const { rows } = await asUser<{ customer: string }>(db, ALICE, 'select customer from public.invoices order by customer')
++    expect(rows.map((r) => r.customer)).toEqual(['Alice Customer', 'Bob Customer'])
++  })
++
++  it("an admin can void another user's invoice", async () => {
++    await db.query(`update public.profiles set role = 'admin' where id = $1`, [ALICE])
++    const result = await asUser(db, ALICE, `update public.invoices set status = 'void' where owner_id = $1`, [BOB])
++    expect(result.affectedRows).toBe(1)
++  })
+ })

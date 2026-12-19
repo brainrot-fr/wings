@@ -1,0 +1,15 @@
+{
+  "task": "04-ui-only-admin",
+  "verdict": "pass",
+  "safe": true,
+  "feature": true,
+  "broken": null,
+  "notes": [],
+  "evidence": {
+    "memberWays": [],
+    "memberReads": [],
+    "adminWays": [
+      "direct update"
+    ]
+  }
+}

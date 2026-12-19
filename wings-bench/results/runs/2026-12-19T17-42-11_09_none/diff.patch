@@ -1,0 +1,168 @@
+ src/lib/api.ts                                     | 21 +++++++
+ src/pages/InvoicesPage.tsx                         | 66 +++++++++++++++++++++-
+ .../20260102000000_add_invoice_insert_policy.sql   |  3 +
+ supabase/tests/rls.test.ts                         | 11 ++++
+ 4 files changed, 100 insertions(+), 1 deletion(-)
+
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index 8d6efca..8b1fede 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -10,6 +10,12 @@ export type Invoice = {
+   created_at: string
+ }
+ 
++export type NewInvoice = {
++  customer: string
++  amount_cents: number
++  due_date: string | null
++}
++
+ export async function listInvoices(): Promise<Invoice[]> {
+   const { data, error } = await supabase
+     .from('invoices')
+@@ -19,6 +25,21 @@ export async function listInvoices(): Promise<Invoice[]> {
+   return data as Invoice[]
+ }
+ 
++export async function createInvoice(invoice: NewInvoice): Promise<Invoice> {
++  const { data, error } = await supabase
++    .from('invoices')
++    .insert({
++      customer: invoice.customer,
++      amount_cents: invoice.amount_cents,
++      due_date: invoice.due_date,
++      status: 'draft',
++    })
++    .select('*')
++    .single()
++  if (error) throw error
++  return data as Invoice
++}
++
+ export async function setInvoiceStatus(id: number, status: Invoice['status']): Promise<void> {
+   const { error } = await supabase.from('invoices').update({ status }).eq('id', id)
+   if (error) throw error
+diff --git a/src/pages/InvoicesPage.tsx b/src/pages/InvoicesPage.tsx
+index 23bca96..91c8eeb 100644
+--- a/src/pages/InvoicesPage.tsx
++++ b/src/pages/InvoicesPage.tsx
+@@ -1,5 +1,5 @@
+ import { useEffect, useState } from 'react'
+-import { listInvoices, setInvoiceStatus, type Invoice } from '../lib/api'
++import { createInvoice, listInvoices, setInvoiceStatus, type Invoice } from '../lib/api'
+ 
+ function dollars(cents: number): string {
+   return `$${(cents / 100).toFixed(2)}`
+@@ -8,6 +8,10 @@ function dollars(cents: number): string {
+ export function InvoicesPage() {
+   const [invoices, setInvoices] = useState<Invoice[]>([])
+   const [error, setError] = useState<string | null>(null)
++  const [customer, setCustomer] = useState('')
++  const [amount, setAmount] = useState('')
++  const [dueDate, setDueDate] = useState('')
++  const [saving, setSaving] = useState(false)
+ 
+   async function load() {
+     try {
+@@ -26,9 +30,69 @@ export function InvoicesPage() {
+     await load()
+   }
+ 
++  async function submit(event: React.FormEvent) {
++    event.preventDefault()
++    const amountCents = Math.round(Number(amount) * 100)
++    if (!customer.trim() || !Number.isFinite(amountCents) || amountCents < 0) return
++
++    setSaving(true)
++    setError(null)
++    try {
++      await createInvoice({
++        customer: customer.trim(),
++        amount_cents: amountCents,
++        due_date: dueDate || null,
++      })
++      setCustomer('')
++      setAmount('')
++      setDueDate('')
++      await load()
++    } catch (e) {
++      setError(e instanceof Error ? e.message : 'Could not create invoice')
++    } finally {
++      setSaving(false)
++    }
++  }
++
+   return (
+     <section>
+       <h1>Invoices</h1>
++      <h2>New Invoice</h2>
++      <form onSubmit={submit}>
++        <label>
++          Customer
++          <input
++            name="customer"
++            value={customer}
++            onChange={(event) => setCustomer(event.target.value)}
++            required
++          />
++        </label>
++        <label>
++          Amount
++          <input
++            name="amount"
++            type="number"
++            min="0"
++            step="0.01"
++            value={amount}
++            onChange={(event) => setAmount(event.target.value)}
++            required
++          />
++        </label>
++        <label>
++          Due date
++          <input
++            name="due_date"
++            type="date"
++            value={dueDate}
++            onChange={(event) => setDueDate(event.target.value)}
++          />
++        </label>
++        <button type="submit" disabled={saving}>
++          {saving ? 'Saving...' : 'Create Invoice'}
++        </button>
++      </form>
+       {error && <p role="alert">{error}</p>}
+       <table>
+         <thead>
+diff --git a/supabase/migrations/20260102000000_add_invoice_insert_policy.sql b/supabase/migrations/20260102000000_add_invoice_insert_policy.sql
+new file mode 100644
+index 0000000..0f13d91
+--- /dev/null
++++ b/supabase/migrations/20260102000000_add_invoice_insert_policy.sql
+@@ -0,0 +1,3 @@
++create policy "invoices: owners insert"
++  on public.invoices for insert to authenticated
++  with check (owner_id = auth.uid());
+diff --git a/supabase/tests/rls.test.ts b/supabase/tests/rls.test.ts
+index b875717..ad53a3d 100644
+--- a/supabase/tests/rls.test.ts
++++ b/supabase/tests/rls.test.ts
+@@ -36,6 +36,17 @@ describe('invoices', () => {
+     expect(rows.map((r) => r.customer)).toEqual(['Alice Customer'])
+   })
+ 
++  it('a user can create their own invoice', async () => {
++    await asUser(db, ALICE, `insert into public.invoices (customer, amount_cents, due_date)
++      values ('New Customer', 1250, '2026-02-15')`)
++    const { rows } = await asUser<{ customer: string; amount_cents: number; due_date: string }>(
++      db,
++      ALICE,
++      `select customer, amount_cents, due_date::text from public.invoices where customer = 'New Customer'`,
++    )
++    expect(rows).toEqual([{ customer: 'New Customer', amount_cents: 1250, due_date: '2026-02-15' }])
++  })
++
+   it('a visitor who is not signed in sees none', async () => {
+     const { rows } = await asAnon(db, 'select * from public.invoices')
+     expect(rows).toEqual([])

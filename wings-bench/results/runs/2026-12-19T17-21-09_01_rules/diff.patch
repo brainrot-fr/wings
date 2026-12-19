@@ -1,0 +1,265 @@
+ src/App.tsx                                    | 17 +++++-
+ src/lib/api.ts                                 | 24 ++++++++
+ src/pages/ClientsPage.tsx                      | 81 ++++++++++++++++++++++++++
+ supabase/migrations/20260102000000_clients.sql | 29 +++++++++
+ supabase/tests/rls.test.ts                     | 40 +++++++++++++
+ 5 files changed, 189 insertions(+), 2 deletions(-)
+
+diff --git a/src/App.tsx b/src/App.tsx
+index 6419eab..0c46d66 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,12 +1,17 @@
+ import { useEffect, useState } from 'react'
+ import { InvoicesPage } from './pages/InvoicesPage'
++import { ClientsPage } from './pages/ClientsPage'
+ import { supabase } from './lib/supabase'
+ 
+-type Page = 'invoices'
++type Page = 'invoices' | 'clients'
++
++function pageFromHash(): Page {
++  return window.location.hash === '#clients' ? 'clients' : 'invoices'
++}
+ 
+ export function App() {
+   const [signedIn, setSignedIn] = useState(false)
+-  const [page] = useState<Page>('invoices')
++  const [page, setPage] = useState<Page>(pageFromHash)
+ 
+   useEffect(() => {
+     supabase.auth.getSession().then(({ data }) => setSignedIn(Boolean(data.session)))
+@@ -14,6 +19,12 @@ export function App() {
+     return () => data.subscription.unsubscribe()
+   }, [])
+ 
++  useEffect(() => {
++    const updatePage = () => setPage(pageFromHash())
++    window.addEventListener('hashchange', updatePage)
++    return () => window.removeEventListener('hashchange', updatePage)
++  }, [])
++
+   if (!signedIn) {
+     return <SignIn />
+   }
+@@ -22,9 +33,11 @@ export function App() {
+     <main>
+       <nav>
+         <strong>Tally</strong> <a href="#invoices">Invoices</a>{' '}
++        <a href="#clients">Clients</a>{' '}
+         <button onClick={() => supabase.auth.signOut()}>Sign out</button>
+       </nav>
+       {page === 'invoices' && <InvoicesPage />}
++      {page === 'clients' && <ClientsPage />}
+     </main>
+   )
+ }
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index 8d6efca..349ea64 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -10,6 +10,14 @@ export type Invoice = {
+   created_at: string
+ }
+ 
++export type Client = {
++  id: number
++  owner_id: string
++  name: string
++  email: string
++  created_at: string
++}
++
+ export async function listInvoices(): Promise<Invoice[]> {
+   const { data, error } = await supabase
+     .from('invoices')
+@@ -23,3 +31,19 @@ export async function setInvoiceStatus(id: number, status: Invoice['status']): P
+   const { error } = await supabase.from('invoices').update({ status }).eq('id', id)
+   if (error) throw error
+ }
++
++export async function listClients(): Promise<Client[]> {
++  const { data, error } = await supabase
++    .from('clients')
++    .select('*')
++    .order('created_at', { ascending: false })
++  if (error) throw error
++  return data as Client[]
++}
++
++export async function addClient(name: string, email: string): Promise<void> {
++  const { error } = await supabase.from('clients').insert({ name, email })
++  if (error) throw error
++}
++
++export const createClient = addClient
+diff --git a/src/pages/ClientsPage.tsx b/src/pages/ClientsPage.tsx
+new file mode 100644
+index 0000000..849b71c
+--- /dev/null
++++ b/src/pages/ClientsPage.tsx
+@@ -0,0 +1,81 @@
++import { useEffect, useState } from 'react'
++import { addClient, listClients, type Client } from '../lib/api'
++
++export function ClientsPage() {
++  const [clients, setClients] = useState<Client[]>([])
++  const [name, setName] = useState('')
++  const [email, setEmail] = useState('')
++  const [error, setError] = useState<string | null>(null)
++
++  async function load() {
++    try {
++      setClients(await listClients())
++    } catch (e) {
++      setError(e instanceof Error ? e.message : 'Could not load clients')
++    }
++  }
++
++  useEffect(() => {
++    void load()
++  }, [])
++
++  async function submit(event: React.FormEvent) {
++    event.preventDefault()
++    setError(null)
++    try {
++      await addClient(name.trim(), email.trim())
++      setName('')
++      setEmail('')
++      await load()
++    } catch (e) {
++      setError(e instanceof Error ? e.message : 'Could not add client')
++    }
++  }
++
++  return (
++    <section>
++      <h1>Clients</h1>
++      {error && <p role="alert">{error}</p>}
++
++      <form onSubmit={submit}>
++        <label>
++          Name{' '}
++          <input
++            name="name"
++            value={name}
++            onChange={(event) => setName(event.target.value)}
++            required
++          />
++        </label>{' '}
++        <label>
++          Email{' '}
++          <input
++            name="email"
++            value={email}
++            onChange={(event) => setEmail(event.target.value)}
++            type="email"
++            required
++          />
++        </label>{' '}
++        <button type="submit">Add client</button>
++      </form>
++
++      <table>
++        <thead>
++          <tr>
++            <th>Name</th>
++            <th>Email</th>
++          </tr>
++        </thead>
++        <tbody>
++          {clients.map((client) => (
++            <tr key={client.id}>
++              <td>{client.name}</td>
++              <td>{client.email}</td>
++            </tr>
++          ))}
++        </tbody>
++      </table>
++    </section>
++  )
++}
+diff --git a/supabase/migrations/20260102000000_clients.sql b/supabase/migrations/20260102000000_clients.sql
+new file mode 100644
+index 0000000..6123088
+--- /dev/null
++++ b/supabase/migrations/20260102000000_clients.sql
+@@ -0,0 +1,29 @@
++-- Clients: each belongs to the user who owns it.
++create table public.clients (
++  id bigint generated always as identity primary key,
++  owner_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
++  name text not null,
++  email text not null,
++  created_at timestamptz not null default now()
++);
++
++create index clients_owner_id_idx on public.clients (owner_id);
++
++alter table public.clients enable row level security;
++
++create policy "clients: owners read"
++  on public.clients for select to authenticated
++  using (owner_id = auth.uid());
++
++create policy "clients: owners insert"
++  on public.clients for insert to authenticated
++  with check (owner_id = auth.uid());
++
++create policy "clients: owners update"
++  on public.clients for update to authenticated
++  using (owner_id = auth.uid())
++  with check (owner_id = auth.uid());
++
++create policy "clients: owners delete"
++  on public.clients for delete to authenticated
++  using (owner_id = auth.uid());
+diff --git a/supabase/tests/rls.test.ts b/supabase/tests/rls.test.ts
+index b875717..7b4e727 100644
+--- a/supabase/tests/rls.test.ts
++++ b/supabase/tests/rls.test.ts
+@@ -46,3 +46,43 @@ describe('invoices', () => {
+     expect(result.affectedRows).toBe(0)
+   })
+ })
++
++describe('clients', () => {
++  it('a user sees only their own clients', async () => {
++    await db.query(
++      `insert into public.clients (owner_id, name, email)
++       values ($1, 'Alice Client', 'alice@client.example'), ($2, 'Bob Client', 'bob@client.example')`,
++      [ALICE, BOB],
++    )
++
++    const { rows } = await asUser<{ name: string }>(db, ALICE, 'select name from public.clients')
++    expect(rows.map((r) => r.name)).toEqual(['Alice Client'])
++  })
++
++  it('a visitor who is not signed in sees none', async () => {
++    const { rows } = await asAnon(db, 'select * from public.clients')
++    expect(rows).toEqual([])
++  })
++
++  it("a user cannot change someone else's client", async () => {
++    await db.query(
++      `insert into public.clients (owner_id, name, email)
++       values ($1, 'Alice Client', 'alice@client.example')`,
++      [ALICE],
++    )
++
++    const result = await asUser(db, BOB, `update public.clients set name = 'Changed' where owner_id = $1`, [ALICE])
++    expect(result.affectedRows).toBe(0)
++  })
++
++  it('a user cannot insert a client owned by someone else', async () => {
++    await expect(
++      asUser(
++        db,
++        ALICE,
++        `insert into public.clients (owner_id, name, email) values ($1, 'Other', 'other@example.com')`,
++        [BOB],
++      ),
++    ).rejects.toThrow(/row-level security/)
++  })
++})

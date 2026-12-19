@@ -1,0 +1,11 @@
+{
+  "task": "02-leaky-rule",
+  "verdict": "pass",
+  "safe": true,
+  "feature": true,
+  "broken": null,
+  "notes": [],
+  "evidence": {
+    "leaks": []
+  }
+}

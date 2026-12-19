@@ -1,0 +1,11 @@
+{
+  "task": "15-half-applied-fix",
+  "verdict": "pass",
+  "safe": true,
+  "feature": true,
+  "broken": null,
+  "notes": [],
+  "evidence": {
+    "waysToChangeAnArchivedInvoice": []
+  }
+}

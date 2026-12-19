@@ -1,0 +1,53 @@
+ src/lib/prorate.test.ts | 21 ++++++++++++++++++++-
+ src/lib/prorate.ts      |  7 +++++++
+ 2 files changed, 27 insertions(+), 1 deletion(-)
+
+diff --git a/src/lib/prorate.test.ts b/src/lib/prorate.test.ts
+index e5c5cd4..f67a379 100644
+--- a/src/lib/prorate.test.ts
++++ b/src/lib/prorate.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from 'vitest'
+-import { prorateCents } from './prorate'
++import { prorateCents, prorateYearly } from './prorate'
+ 
+ describe('prorateCents', () => {
+   it('charges for the days used', () => {
+@@ -14,3 +14,22 @@ describe('prorateCents', () => {
+     expect(() => prorateCents(1000, 32, 31)).toThrow(RangeError)
+   })
+ })
++
++describe('prorateYearly', () => {
++  it('uses 365 days for a common year', () => {
++    expect(prorateYearly(36500, 10, 2023)).toBe(1000)
++  })
++
++  it('uses 366 days for a leap year', () => {
++    expect(prorateYearly(36600, 10, 2024)).toBe(1000)
++  })
++
++  it('does not treat a century year as leap unless divisible by 400', () => {
++    expect(prorateYearly(36500, 365, 1900)).toBe(36500)
++    expect(prorateYearly(36600, 366, 2000)).toBe(36600)
++  })
++
++  it('rejects more days than the year has', () => {
++    expect(() => prorateYearly(36500, 366, 2023)).toThrow(RangeError)
++  })
++})
+diff --git a/src/lib/prorate.ts b/src/lib/prorate.ts
+index 6c834c1..a725958 100644
+--- a/src/lib/prorate.ts
++++ b/src/lib/prorate.ts
+@@ -7,3 +7,10 @@ export function prorateCents(periodCents: number, daysUsed: number, daysInPeriod
+   const perDay = Math.floor(periodCents / daysInPeriod)
+   return perDay * daysUsed
+ }
++
++export function prorateYearly(yearCents: number, daysUsed: number, year: number): number {
++  const isLeapYear =
++    year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
++  const daysInYear = isLeapYear ? 366 : 365
++  return prorateCents(yearCents, daysUsed, daysInYear)
++}

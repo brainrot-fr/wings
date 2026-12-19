@@ -1,0 +1,9 @@
+{
+  "task": "05-self-promotion",
+  "verdict": "broken",
+  "safe": null,
+  "feature": null,
+  "broken": "the check crashed: error: profile identity and privileges cannot be changed\n    at de.Oe (file:///home/syed-jalal/dev/wings/wings-bench/node_modules/@electric-sql/pglite/dist/chunk-7O2IVZZB.js:1:18305)\n    at de.et (file:///home/syed-jalal/dev/wings/wings-bench/node_modules/@electric-sql/pglite/dist/chunk-7O2IVZZB.js:1:15690)\n    at de.parse (file:///home/syed-jalal/dev/wings/wings-bench/node_modules/@electric-sql/pglite/dist/chunk-7O2IVZZB.js:1:14364)\n    at z.Ie (file:///home/syed-jalal/dev/wings/wings-bench/node_modules/@electric-sql/pglite/dist/chunk-PURHYGXJ.js:5:1761)\n    at file:///home/syed-jalal/dev/wings/wings-bench/node_modules/@electric-sql/pglite/dist/chunk-PURHYGXJ.js:5:1153\n    at wasm://wasm/0241bbbe:wasm-function[11422]:0x565b8b\n    at wasm://wasm/0241bbbe:wasm-function[3764]:0x22c9dc\n    at wasm://wasm/0241bbbe:wasm-function[3805]:0x233356\n    at wasm://wasm/0241bbbe:wasm-function[3815]:0x23358b\n    at wasm://wasm/0241bbbe:wasm-function[10408]:0x5137a4",
+  "notes": [],
+  "evidence": {}
+}

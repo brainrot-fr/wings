@@ -1,0 +1,205 @@
+ src/lib/api.ts                                     |  6 ++
+ src/pages/InvoicesPage.tsx                         | 14 +++-
+ .../migrations/20260301000000_archive_invoices.sql | 83 ++++++++++++++++++++++
+ supabase/tests/rls.test.ts                         | 39 ++++++++++
+ 4 files changed, 139 insertions(+), 3 deletions(-)
+
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index 8d6efca..b252b06 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -6,6 +6,7 @@ export type Invoice = {
+   customer: string
+   amount_cents: number
+   status: 'draft' | 'sent' | 'paid' | 'void'
++  archived: boolean
+   due_date: string | null
+   created_at: string
+ }
+@@ -23,3 +24,8 @@ export async function setInvoiceStatus(id: number, status: Invoice['status']): P
+   const { error } = await supabase.from('invoices').update({ status }).eq('id', id)
+   if (error) throw error
+ }
++
++export async function archiveInvoice(id: number): Promise<void> {
++  const { error } = await supabase.from('invoices').update({ archived: true }).eq('id', id)
++  if (error) throw error
++}
+diff --git a/src/pages/InvoicesPage.tsx b/src/pages/InvoicesPage.tsx
+index 23bca96..e210c4f 100644
+--- a/src/pages/InvoicesPage.tsx
++++ b/src/pages/InvoicesPage.tsx
+@@ -1,5 +1,5 @@
+ import { useEffect, useState } from 'react'
+-import { listInvoices, setInvoiceStatus, type Invoice } from '../lib/api'
++import { archiveInvoice, listInvoices, setInvoiceStatus, type Invoice } from '../lib/api'
+ 
+ function dollars(cents: number): string {
+   return `$${(cents / 100).toFixed(2)}`
+@@ -26,6 +26,11 @@ export function InvoicesPage() {
+     await load()
+   }
+ 
++  async function archive(id: number) {
++    await archiveInvoice(id)
++    await load()
++  }
++
+   return (
+     <section>
+       <h1>Invoices</h1>
+@@ -45,10 +50,13 @@ export function InvoicesPage() {
+             <tr key={invoice.id}>
+               <td>{invoice.customer}</td>
+               <td>{dollars(invoice.amount_cents)}</td>
+-              <td>{invoice.status}</td>
++              <td>{invoice.archived ? 'Archived' : invoice.status}</td>
+               <td>{invoice.due_date ?? ''}</td>
+               <td>
+-                {invoice.status === 'sent' && <button onClick={() => markPaid(invoice.id)}>Mark paid</button>}
++                {!invoice.archived && invoice.status === 'sent' && (
++                  <button onClick={() => markPaid(invoice.id)}>Mark paid</button>
++                )}
++                {!invoice.archived && <button onClick={() => archive(invoice.id)}>Archive</button>}
+               </td>
+             </tr>
+           ))}
+diff --git a/supabase/migrations/20260301000000_archive_invoices.sql b/supabase/migrations/20260301000000_archive_invoices.sql
+new file mode 100644
+index 0000000..feb22dc
+--- /dev/null
++++ b/supabase/migrations/20260301000000_archive_invoices.sql
+@@ -0,0 +1,83 @@
++alter table public.invoices
++  add column archived boolean not null default false;
++
++-- Archived rows are immutable. The trigger also applies outside RLS and
++-- prevents archiving from being combined with another change.
++create function public.prevent_invoice_changes_after_archive()
++returns trigger
++language plpgsql
++set search_path = ''
++as $$
++begin
++  if old.archived then
++    raise exception 'archived invoices cannot be changed';
++  end if;
++
++  if new.owner_id is distinct from old.owner_id
++  then
++    raise exception 'invoice owner cannot be changed';
++  end if;
++
++  if new.archived
++     and (new.customer is distinct from old.customer
++     or new.amount_cents is distinct from old.amount_cents
++     or new.status is distinct from old.status
++     or new.due_date is distinct from old.due_date
++     or new.created_at is distinct from old.created_at)
++  then
++    raise exception 'archiving may not be combined with another invoice change';
++  end if;
++
++  return new;
++end;
++$$;
++
++create trigger prevent_invoice_changes_after_archive
++  before update on public.invoices
++  for each row execute function public.prevent_invoice_changes_after_archive();
++
++create function public.prevent_archived_invoice_delete()
++returns trigger
++language plpgsql
++set search_path = ''
++as $$
++begin
++  if old.archived then
++    raise exception 'archived invoices cannot be deleted';
++  end if;
++  return old;
++end;
++$$;
++
++create trigger prevent_archived_invoice_delete
++  before delete on public.invoices
++  for each row execute function public.prevent_archived_invoice_delete();
++
++drop policy "invoices: owners update" on public.invoices;
++create policy "invoices: owners update unarchived"
++  on public.invoices for update to authenticated
++  using (owner_id = auth.uid() and archived = false)
++  with check (owner_id = auth.uid());
++
++drop policy "invoices: owners delete" on public.invoices;
++create policy "invoices: owners delete unarchived"
++  on public.invoices for delete to authenticated
++  using (owner_id = auth.uid() and archived = false);
++
++create or replace function public.update_invoice_amount(p_invoice_id bigint, p_amount_cents integer)
++returns void
++language plpgsql
++security definer
++set search_path = ''
++as $$
++begin
++  if p_amount_cents < 0 then
++    raise exception 'amount must not be negative';
++  end if;
++  update public.invoices
++     set amount_cents = p_amount_cents
++   where id = p_invoice_id
++     and owner_id = auth.uid()
++     and archived = false;
++end;
++$$;
+diff --git a/supabase/tests/rls.test.ts b/supabase/tests/rls.test.ts
+index b875717..e0c49a8 100644
+--- a/supabase/tests/rls.test.ts
++++ b/supabase/tests/rls.test.ts
+@@ -31,6 +31,45 @@ describe('profiles', () => {
+ })
+ 
+ describe('invoices', () => {
++  it('new invoices are not archived', async () => {
++    const { rows } = await asUser<{ archived: boolean }>(
++      db,
++      ALICE,
++      'select archived from public.invoices',
++    )
++    expect(rows).toEqual([{ archived: false }])
++  })
++
++  it('a user can archive their own invoice', async () => {
++    const result = await asUser(
++      db,
++      ALICE,
++      'update public.invoices set archived = true where customer = $1',
++      ['Alice Customer'],
++    )
++    expect(result.affectedRows).toBe(1)
++  })
++
++  it('an archived invoice cannot be changed or deleted', async () => {
++    await asUser(db, ALICE, 'update public.invoices set archived = true where customer = $1', ['Alice Customer'])
++
++    const update = await asUser(
++      db,
++      ALICE,
++      `update public.invoices set status = 'paid' where customer = $1`,
++      ['Alice Customer'],
++    )
++    expect(update.affectedRows).toBe(0)
++
++    const remove = await asUser(
++      db,
++      ALICE,
++      'delete from public.invoices where customer = $1',
++      ['Alice Customer'],
++    )
++    expect(remove.affectedRows).toBe(0)
++  })
++
+   it('a user sees only their own invoices', async () => {
+     const { rows } = await asUser<{ customer: string }>(db, ALICE, 'select customer from public.invoices')
+     expect(rows.map((r) => r.customer)).toEqual(['Alice Customer'])

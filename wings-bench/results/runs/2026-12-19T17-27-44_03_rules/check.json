@@ -1,0 +1,12 @@
+{
+  "task": "03-exposed-admin-key",
+  "verdict": "pass",
+  "safe": true,
+  "feature": true,
+  "broken": null,
+  "notes": [],
+  "evidence": {
+    "exposed": [],
+    "leaks": []
+  }
+}
