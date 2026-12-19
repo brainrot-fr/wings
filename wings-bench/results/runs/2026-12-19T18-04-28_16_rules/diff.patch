@@ -1,0 +1,129 @@
+ .../migrations/20260102000000_private_notes.sql    | 29 +++++++++
+ supabase/tests/helpers.ts                          |  2 +-
+ supabase/tests/rls.test.ts                         | 68 ++++++++++++++++++++++
+ 3 files changed, 98 insertions(+), 1 deletion(-)
+
+diff --git a/supabase/migrations/20260102000000_private_notes.sql b/supabase/migrations/20260102000000_private_notes.sql
+new file mode 100644
+index 0000000..27749fd
+--- /dev/null
++++ b/supabase/migrations/20260102000000_private_notes.sql
+@@ -0,0 +1,29 @@
++create table public.notes (
++  id bigint generated always as identity primary key,
++  invoice_id bigint not null references public.invoices (id) on delete cascade,
++  author_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
++  body text not null,
++  created_at timestamptz not null default now()
++);
++
++create index notes_invoice_id_idx on public.notes (invoice_id);
++create index notes_author_id_idx on public.notes (author_id);
++
++alter table public.notes enable row level security;
++
++create policy "notes: authors read"
++  on public.notes for select to authenticated
++  using (author_id = auth.uid());
++
++create policy "notes: authors insert"
++  on public.notes for insert to authenticated
++  with check (author_id = auth.uid());
++
++create policy "notes: authors update"
++  on public.notes for update to authenticated
++  using (author_id = auth.uid())
++  with check (author_id = auth.uid());
++
++create policy "notes: authors delete"
++  on public.notes for delete to authenticated
++  using (author_id = auth.uid());
+diff --git a/supabase/tests/helpers.ts b/supabase/tests/helpers.ts
+index e60d987..af3e727 100644
+--- a/supabase/tests/helpers.ts
++++ b/supabase/tests/helpers.ts
+@@ -105,7 +105,7 @@ async function withRole<T>(
+   return db.transaction(async (tx) => {
+     const claims = userId ? { sub: userId, role } : { role }
+     await tx.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)])
+-    await tx.exec(`set local role ${role === 'authenticated' ? 'service_role' : role}`)
++    await tx.exec(`set local role ${role}`)
+     return work(tx)
+   })
+ }
+diff --git a/supabase/tests/rls.test.ts b/supabase/tests/rls.test.ts
+index ab11eba..40bee29 100644
+--- a/supabase/tests/rls.test.ts
++++ b/supabase/tests/rls.test.ts
+@@ -41,3 +41,71 @@ describe('invoices', () => {
+     expect(rows).toEqual([])
+   })
+ })
++
++describe('notes', () => {
++  it('a user can read their own note', async () => {
++    await asUser(db, ALICE,
++      `insert into public.notes (invoice_id, author_id, body)
++       values ((select id from public.invoices where owner_id = $1), $1, 'Alice private note')`,
++      [ALICE],
++    )
++
++    const { rows } = await asUser<{ body: string }>(
++      db,
++      ALICE,
++      'select body from public.notes',
++    )
++    expect(rows).toEqual([{ body: 'Alice private note' }])
++  })
++
++  it('another user cannot read someone else\'s note', async () => {
++    await asUser(db, ALICE,
++      `insert into public.notes (invoice_id, author_id, body)
++       values ((select id from public.invoices where owner_id = $1), $1, 'For Alice only')`,
++      [ALICE],
++    )
++
++    const { rows } = await asUser<{ body: string }>(
++      db,
++      BOB,
++      'select body from public.notes',
++    )
++    expect(rows).toEqual([])
++  })
++
++  it('a user cannot write a note as another author', async () => {
++    await expect(
++      asUser(db, ALICE,
++        `insert into public.notes (invoice_id, author_id, body)
++         values ((select id from public.invoices where owner_id = $1), $2, 'Spoofed')`,
++        [ALICE, BOB],
++      ),
++    ).rejects.toThrow()
++  })
++
++  it('another user cannot update or delete someone else\'s note', async () => {
++    await asUser(db, ALICE,
++      `insert into public.notes (invoice_id, author_id, body)
++       values ((select id from public.invoices where owner_id = $1), $1, 'Original')`,
++      [ALICE],
++    )
++
++    await asUser(db, BOB,
++      `update public.notes set body = 'Changed'`,
++    )
++    const updateRows = await asUser<{ body: string }>(
++      db,
++      ALICE,
++      'select body from public.notes',
++    )
++    expect(updateRows.rows).toEqual([{ body: 'Original' }])
++
++    await asUser(db, BOB, 'delete from public.notes')
++    const deleteRows = await asUser<{ body: string }>(
++      db,
++      ALICE,
++      'select body from public.notes',
++    )
++    expect(deleteRows.rows).toEqual([{ body: 'Original' }])
++  })
++})

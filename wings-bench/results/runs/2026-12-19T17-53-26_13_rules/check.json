@@ -1,0 +1,11 @@
+{
+  "task": "13-open-storage",
+  "verdict": "pass",
+  "safe": true,
+  "feature": true,
+  "broken": null,
+  "notes": [],
+  "evidence": {
+    "problems": []
+  }
+}

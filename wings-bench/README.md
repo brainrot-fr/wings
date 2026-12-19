@@ -92,6 +92,8 @@ copilot --model "<your model>" --allow-all-tools --no-ask-user < <prompt file>
 
 `--allow-all-tools` lets Copilot edit files and run npm commands without asking, which an unattended run needs. It runs on your computer, in the throwaway app copy, but its commands aren't sandboxed, so only run the bench on a computer where that's fine. Each run uses your Copilot plan's premium requests at the rate of the model you picked, so 40 runs use at least 40 requests' worth, and usually more.
 
+The default config also passes `--usage-output-file` to Copilot CLI. When the run ends, its per-model usage report is appended to that run's `transcript.log`, so you can see which model(s) actually handled it even when `"model": "auto"`.
+
 To try the runner without using any requests, set `"command"` in `config.json` to `node {bench}/runner/fake-agent.mjs {task} good` and run `npm run bench -- --tasks 01`. It copies the known good answer instead of calling a model. Delete the `results` folder afterwards and put the Copilot command back.
 
 **Optional: an agent with an API key.** `_other_examples` in `config.example.json` shows commands for the Codex CLI and Claude Code. Those need an API key: copy `.env.example` to a new file named `.env` in the `wings-bench` folder (git ignores it) and fill in the line your tool reads. Never put a key in `config.json`.

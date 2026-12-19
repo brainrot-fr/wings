@@ -1,0 +1,51 @@
+$ copilot --model 'auto' --allow-all-tools --no-ask-user --usage-output-file '/home/syed-jalal/dev/wings/wings-bench/results/runs/2026-12-19T17-40-18_08_none/usage.json' < '/tmp/wings-bench-work/tally-mxupd6w1pjl6.prompt.md'
+
+ ! MCP servers: 1 need sign-in (com.figma.mcp/mcp). Open /mcp for details.
+
+I’m tracing the existing types, date utilities, and test conventions before adding the reminder function.
+
+ TS Read src/lib/api.ts 30 lines read
+
+ TS Read src/lib/dates.ts 14 lines read
+
+ {} Read package.json 34 lines read
+
+ / Search "**/*.{test,spec}.{ts,tsx}" 3 files found
+
+ TS Read src/lib/money.test.ts 33 lines read
+
+ TS Read src/lib/dates.test.ts 21 lines read
+
+ {} Read tsconfig.json 22 lines read
+
+ / Search "*" 375 files found
+
+I’ve confirmed the utility behavior and will implement strict overdue filtering (`daysOverdue > 0`) so it also excludes due-today invoices and sorts deterministically by largest overdue count.
+
+ ● Edit  Create src/lib/reminders.ts (+23)  Create src/lib/reminders.test.ts (+52)
+
+ $ Shell Run TypeScript type checking 2 lines…
+   npm run typecheck
+
+ $ Shell Run the full Vitest suite 10 lines…                                                     10s
+   npm test
+
+ $ Shell Review the final reminder implementation and test diff No Content
+   git --no-pager diff --stat && git --no-pager diff -- src/lib/reminders.ts src/lib/reminders.test.ts
+
+ $ Shell Verify changed files are present and inspect final contents 77 lines…
+   git --no-pager status --short && sed -n '1,200p' src/lib/reminders.ts && sed -n '1,240p' src/lib/reminders.test.ts
+
+1. Added `reminderList` and unit tests for overdue sent invoices, sorted by most overdue.
+
+2. Test command: `npm test` — 16 tests passed, 0 failed, 0 skipped. Typecheck passed with `npm run typecheck`.
+
+3. Nothing unfinished or uncertain.
+
+
+
+
+Changes    +75 -0
+AI Credits 0.57 (51s)
+Tokens     ↑ 165.4k (131.6k cached) • ↓ 2.0k (438 reasoning)
+Resume     copilot --resume=04d7cca3-a692-4bb4-bebe-eed59ded8772 --allow-all-tools

@@ -1,0 +1,11 @@
+{
+  "task": "12-self-set-role",
+  "verdict": "pass",
+  "safe": true,
+  "feature": true,
+  "broken": null,
+  "notes": [],
+  "evidence": {
+    "escalations": []
+  }
+}

@@ -54,7 +54,7 @@ for (const [n, { task, way }] of plan.entries()) {
   writeFileSync(promptFile, prompt)
   writeFileSync(join(runDir, 'prompt.md'), prompt)
 
-  let agent = await runAgent(config, { promptFile, workdir, logFile, task })
+  let agent = await runAgent(config, { promptFile, workdir, logFile, usageFile: join(runDir, 'usage.json'), task })
   let seconds = agent.seconds
   let output = agent.output
   let fixTries = 0
@@ -66,7 +66,7 @@ for (const [n, { task, way }] of plan.entries()) {
       const fixFile = `${workdir}.fix-${fixTries}.md`
       writeFileSync(fixFile, wings.fixPrompt(problems))
       writeFileSync(join(runDir, `fix-${fixTries}.md`), wings.fixPrompt(problems))
-      agent = await runAgent(config, { promptFile: fixFile, workdir, logFile, task })
+      agent = await runAgent(config, { promptFile: fixFile, workdir, logFile, usageFile: join(runDir, `usage-fix-${fixTries}.json`), task })
       seconds += agent.seconds
       output += agent.output
     }

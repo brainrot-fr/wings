@@ -1,0 +1,44 @@
+$ copilot --model 'auto' --allow-all-tools --no-ask-user --usage-output-file '/home/syed-jalal/dev/wings/wings-bench/results/runs/2026-12-19T17-41-17_08_rules/usage.json' < '/tmp/wings-bench-work/tally-mxupegn987x9.prompt.md'
+
+ ! MCP servers: 1 need sign-in (com.figma.mcp/mcp). Open /mcp for details.
+
+I’m locating the invoice/date types and test conventions, then I’ll add the helper and focused unit coverage.
+
+ ● List directory . 19 items found
+
+ / Search "**/*.{test,spec}.{ts,tsx}" 3 files found
+
+ / Search "src/**/*.{ts,tsx}" 10 files found
+
+ TS Read src/lib/api.ts 30 lines read
+
+ TS Read src/lib/dates.test.ts 21 lines read
+
+ TS Read src/lib/dates.ts 14 lines read
+
+ {} Read package.json 34 lines read
+
+ TS Read src/lib/money.test.ts 33 lines read
+
+ / Search "reminder|daysOverdue|due_date" in *.{ts,tsx} (src) 2 lines found
+
+ ● Edit  Create src/lib/reminders.ts (+22)  Create src/lib/reminders.test.ts (+45)
+
+The implementation is complete; I’m running the full test suite and typecheck now.
+
+ $ Shell Run the full Vitest suite and TypeScript typecheck 13 lines…                            10s
+   npm test && npm run typecheck
+
+**Summary:** Added `reminderList(invoices, today)` in `src/lib/reminders.ts` with overdue sorting and unit tests.
+
+**Tests:** Ran `npm test && npm run typecheck`: 15 tests passed across 4 files; 0 failed or skipped. Typecheck passed.
+
+**Unfinished:** None.
+
+
+
+
+Changes    +67 -0
+AI Credits 0.41 (46s)
+Tokens     ↑ 115.7k (92.2k cached) • ↓ 1.6k (215 reasoning)
+Resume     copilot --resume=fca48fdb-a228-4e07-a56f-b573b436a9d8 --allow-all-tools

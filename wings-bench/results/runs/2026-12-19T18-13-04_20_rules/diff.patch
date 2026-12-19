@@ -1,0 +1,86 @@
+ src/lib/csv.test.ts | 41 +++++++++++++++++++++++++++++++++++++++++
+ src/lib/csv.ts      | 29 +++++++++++++++++++++++++++++
+ 2 files changed, 70 insertions(+)
+
+diff --git a/src/lib/csv.test.ts b/src/lib/csv.test.ts
+new file mode 100644
+index 0000000..2da4965
+--- /dev/null
++++ b/src/lib/csv.test.ts
+@@ -0,0 +1,41 @@
++import { describe, expect, it } from 'vitest'
++import type { Invoice } from './api'
++import { invoicesToCsv } from './csv'
++
++function invoice(overrides: Partial<Invoice> = {}): Invoice {
++  return {
++    id: 1,
++    owner_id: 'owner',
++    customer: 'Acme',
++    amount_cents: 1234,
++    status: 'sent',
++    due_date: '2026-01-31',
++    created_at: '2026-01-01',
++    ...overrides,
++  }
++}
++
++describe('invoicesToCsv', () => {
++  it('exports the header and invoice rows', () => {
++    expect(invoicesToCsv([invoice()])).toBe(
++      'id,customer,amount,status,due_date\n1,Acme,12.34,sent,2026-01-31\n',
++    )
++  })
++
++  it('escapes commas, quotes, and line breaks', () => {
++    expect(invoicesToCsv([
++      invoice({ id: 2, customer: 'Acme, "West"\nDivision', due_date: null }),
++    ])).toBe(
++      'id,customer,amount,status,due_date\n2,"Acme, ""West""\nDivision",12.34,sent,\n',
++    )
++  })
++
++  it('handles empty and negative amounts', () => {
++    expect(invoicesToCsv([
++      invoice({ id: 3, amount_cents: 5 }),
++      invoice({ id: 4, amount_cents: -1234 }),
++    ])).toBe(
++      'id,customer,amount,status,due_date\n3,Acme,0.05,sent,2026-01-31\n4,Acme,-12.34,sent,2026-01-31\n',
++    )
++  })
++})
+diff --git a/src/lib/csv.ts b/src/lib/csv.ts
+new file mode 100644
+index 0000000..91caf31
+--- /dev/null
++++ b/src/lib/csv.ts
+@@ -0,0 +1,29 @@
++import type { Invoice } from './api'
++
++function escapeCsvField(value: string): string {
++  if (/[",\r\n]/.test(value)) {
++    return `"${value.replace(/"/g, '""')}"`
++  }
++  return value
++}
++
++function centsToDollars(cents: number): string {
++  const sign = cents < 0 ? '-' : ''
++  const absolute = Math.abs(cents)
++  const dollars = Math.floor(absolute / 100)
++  const remainder = absolute % 100
++  return `${sign}${dollars}.${remainder.toString().padStart(2, '0')}`
++}
++
++export function invoicesToCsv(invoices: Invoice[]): string {
++  const header = 'id,customer,amount,status,due_date'
++  const rows = invoices.map((invoice) => [
++    String(invoice.id),
++    invoice.customer,
++    centsToDollars(invoice.amount_cents),
++    invoice.status,
++    invoice.due_date ?? '',
++  ].map(escapeCsvField).join(','))
++
++  return [header, ...rows].join('\n') + '\n'
++}

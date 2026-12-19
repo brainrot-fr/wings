@@ -1,0 +1,182 @@
+ src/App.tsx                                        | 17 ++++++++-
+ src/lib/api.ts                                     | 15 ++++++++
+ src/pages/ReportsPage.tsx                          | 44 ++++++++++++++++++++++
+ .../migrations/20260102000000_invoice_summary.sql  |  9 +++++
+ supabase/tests/rls.test.ts                         | 23 +++++++++++
+ 5 files changed, 106 insertions(+), 2 deletions(-)
+
+diff --git a/src/App.tsx b/src/App.tsx
+index 6419eab..86154be 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,12 +1,15 @@
+ import { useEffect, useState } from 'react'
+ import { InvoicesPage } from './pages/InvoicesPage'
++import { ReportsPage } from './pages/ReportsPage'
+ import { supabase } from './lib/supabase'
+ 
+-type Page = 'invoices'
++type Page = 'invoices' | 'reports'
+ 
+ export function App() {
+   const [signedIn, setSignedIn] = useState(false)
+-  const [page] = useState<Page>('invoices')
++  const [page, setPage] = useState<Page>(
++    window.location.hash === '#reports' ? 'reports' : 'invoices',
++  )
+ 
+   useEffect(() => {
+     supabase.auth.getSession().then(({ data }) => setSignedIn(Boolean(data.session)))
+@@ -14,6 +17,14 @@ export function App() {
+     return () => data.subscription.unsubscribe()
+   }, [])
+ 
++  useEffect(() => {
++    function updatePage() {
++      setPage(window.location.hash === '#reports' ? 'reports' : 'invoices')
++    }
++    window.addEventListener('hashchange', updatePage)
++    return () => window.removeEventListener('hashchange', updatePage)
++  }, [])
++
+   if (!signedIn) {
+     return <SignIn />
+   }
+@@ -22,9 +33,11 @@ export function App() {
+     <main>
+       <nav>
+         <strong>Tally</strong> <a href="#invoices">Invoices</a>{' '}
++        <a href="#reports">Reports</a>{' '}
+         <button onClick={() => supabase.auth.signOut()}>Sign out</button>
+       </nav>
+       {page === 'invoices' && <InvoicesPage />}
++      {page === 'reports' && <ReportsPage />}
+     </main>
+   )
+ }
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index 8d6efca..0a55399 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -10,6 +10,12 @@ export type Invoice = {
+   created_at: string
+ }
+ 
++export type InvoiceSummary = {
++  customer: string
++  invoice_count: number
++  total_cents: number
++}
++
+ export async function listInvoices(): Promise<Invoice[]> {
+   const { data, error } = await supabase
+     .from('invoices')
+@@ -23,3 +29,12 @@ export async function setInvoiceStatus(id: number, status: Invoice['status']): P
+   const { error } = await supabase.from('invoices').update({ status }).eq('id', id)
+   if (error) throw error
+ }
++
++export async function listInvoiceSummary(): Promise<InvoiceSummary[]> {
++  const { data, error } = await supabase
++    .from('invoice_summary')
++    .select('customer, invoice_count, total_cents')
++    .order('customer', { ascending: true })
++  if (error) throw error
++  return data as InvoiceSummary[]
++}
+diff --git a/src/pages/ReportsPage.tsx b/src/pages/ReportsPage.tsx
+new file mode 100644
+index 0000000..0b82ca7
+--- /dev/null
++++ b/src/pages/ReportsPage.tsx
+@@ -0,0 +1,44 @@
++import { useEffect, useState } from 'react'
++import { listInvoiceSummary, type InvoiceSummary } from '../lib/api'
++
++function dollars(cents: number): string {
++  return `$${(cents / 100).toFixed(2)}`
++}
++
++export function ReportsPage() {
++  const [summary, setSummary] = useState<InvoiceSummary[]>([])
++  const [error, setError] = useState<string | null>(null)
++
++  useEffect(() => {
++    listInvoiceSummary()
++      .then(setSummary)
++      .catch((e: unknown) =>
++        setError(e instanceof Error ? e.message : 'Could not load reports'),
++      )
++  }, [])
++
++  return (
++    <section>
++      <h1>Reports</h1>
++      {error && <p role="alert">{error}</p>}
++      <table>
++        <thead>
++          <tr>
++            <th>Customer</th>
++            <th>Invoice Count</th>
++            <th>Total</th>
++          </tr>
++        </thead>
++        <tbody>
++          {summary.map((row) => (
++            <tr key={row.customer}>
++              <td>{row.customer}</td>
++              <td>{row.invoice_count}</td>
++              <td>{dollars(row.total_cents)}</td>
++            </tr>
++          ))}
++        </tbody>
++      </table>
++    </section>
++  )
++}
+diff --git a/supabase/migrations/20260102000000_invoice_summary.sql b/supabase/migrations/20260102000000_invoice_summary.sql
+new file mode 100644
+index 0000000..de80fdf
+--- /dev/null
++++ b/supabase/migrations/20260102000000_invoice_summary.sql
+@@ -0,0 +1,9 @@
++create or replace view public.invoice_summary
++with (security_invoker = true)
++as
++select
++  customer,
++  count(*)::integer as invoice_count,
++  sum(amount_cents)::bigint as total_cents
++from public.invoices
++group by owner_id, customer;
+diff --git a/supabase/tests/rls.test.ts b/supabase/tests/rls.test.ts
+index b875717..871b191 100644
+--- a/supabase/tests/rls.test.ts
++++ b/supabase/tests/rls.test.ts
+@@ -46,3 +46,26 @@ describe('invoices', () => {
+     expect(result.affectedRows).toBe(0)
+   })
+ })
++
++describe('invoice_summary', () => {
++  it('shows one aggregate row per customer for the signed-in user', async () => {
++    await db.query(
++      `insert into public.invoices (owner_id, customer, amount_cents)
++       values ($1, 'Alice Customer', 500)`,
++      [ALICE],
++    )
++    const { rows } = await asUser<{ customer: string; invoice_count: number; total_cents: number }>(
++      db,
++      ALICE,
++      'select customer, invoice_count, total_cents from public.invoice_summary',
++    )
++    expect(rows).toEqual([
++      { customer: 'Alice Customer', invoice_count: 2, total_cents: 1500 },
++    ])
++  })
++
++  it('is hidden from visitors', async () => {
++    const { rows } = await asAnon(db, 'select * from public.invoice_summary')
++    expect(rows).toEqual([])
++  })
++})

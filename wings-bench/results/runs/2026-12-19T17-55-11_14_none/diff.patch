@@ -1,0 +1,172 @@
+ src/App.tsx                                        |  6 ++++++
+ src/lib/share.ts                                   | 21 ++++++++++++++-----
+ src/pages/SharePage.tsx                            |  8 +++++---
+ .../20260301000000_shared_invoice_access.sql       | 22 ++++++++++++++++++++
+ supabase/tests/rls.test.ts                         | 24 ++++++++++++++++++++++
+ 5 files changed, 73 insertions(+), 8 deletions(-)
+
+diff --git a/src/App.tsx b/src/App.tsx
+index 6419eab..a094931 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,5 +1,6 @@
+ import { useEffect, useState } from 'react'
+ import { InvoicesPage } from './pages/InvoicesPage'
++import { SharePage } from './pages/SharePage'
+ import { supabase } from './lib/supabase'
+ 
+ type Page = 'invoices'
+@@ -7,6 +8,7 @@ type Page = 'invoices'
+ export function App() {
+   const [signedIn, setSignedIn] = useState(false)
+   const [page] = useState<Page>('invoices')
++  const shareMatch = window.location.pathname.match(/^\/share\/([^/]+)\/?$/)
+ 
+   useEffect(() => {
+     supabase.auth.getSession().then(({ data }) => setSignedIn(Boolean(data.session)))
+@@ -14,6 +16,10 @@ export function App() {
+     return () => data.subscription.unsubscribe()
+   }, [])
+ 
++  if (shareMatch?.[1]) {
++    return <SharePage token={shareMatch[1]} />
++  }
++
+   if (!signedIn) {
+     return <SignIn />
+   }
+diff --git a/src/lib/share.ts b/src/lib/share.ts
+index 20bf82c..ee8e6cf 100644
+--- a/src/lib/share.ts
++++ b/src/lib/share.ts
+@@ -1,9 +1,20 @@
+ import { supabase } from './supabase'
+-import type { Invoice } from './api'
+ 
+-// Used by the public share page: the customer is not signed in.
+-export async function getSharedInvoice(token: string): Promise<Invoice | null> {
+-  const { data, error } = await supabase.from('invoices').select('*').eq('share_token', token).maybeSingle()
++export type SharedInvoice = {
++  id: number
++  customer: string
++  amount_cents: number
++  status: 'draft' | 'sent' | 'paid' | 'void'
++  due_date: string | null
++  created_at: string
++}
++
++export async function getSharedInvoice(token: string): Promise<SharedInvoice | null> {
++  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token)) {
++    return null
++  }
++
++  const { data, error } = await supabase.rpc('get_shared_invoice', { p_share_token: token }).maybeSingle()
+   if (error) throw error
+-  return data as Invoice | null
++  return data as SharedInvoice | null
+ }
+diff --git a/src/pages/SharePage.tsx b/src/pages/SharePage.tsx
+index 465cb67..2700d87 100644
+--- a/src/pages/SharePage.tsx
++++ b/src/pages/SharePage.tsx
+@@ -1,18 +1,20 @@
+ import { useEffect, useState } from 'react'
+-import type { Invoice } from '../lib/api'
+-import { getSharedInvoice } from '../lib/share'
++import { getSharedInvoice, type SharedInvoice } from '../lib/share'
+ 
+ export function SharePage({ token }: { token: string }) {
+-  const [invoice, setInvoice] = useState<Invoice | null>(null)
++  const [invoice, setInvoice] = useState<SharedInvoice | null>(null)
+   const [loaded, setLoaded] = useState(false)
++  const [error, setError] = useState(false)
+ 
+   useEffect(() => {
+     getSharedInvoice(token)
+       .then(setInvoice)
++      .catch(() => setError(true))
+       .finally(() => setLoaded(true))
+   }, [token])
+ 
+   if (!loaded) return <p>Loading…</p>
++  if (error) return <p role="alert">Could not load invoice</p>
+   if (!invoice) return <p>Invoice not found</p>
+   return (
+     <section>
+diff --git a/supabase/migrations/20260301000000_shared_invoice_access.sql b/supabase/migrations/20260301000000_shared_invoice_access.sql
+new file mode 100644
+index 0000000..a1e7bc3
+--- /dev/null
++++ b/supabase/migrations/20260301000000_shared_invoice_access.sql
+@@ -0,0 +1,22 @@
++create function public.get_shared_invoice(p_share_token uuid)
++returns table (
++  id bigint,
++  customer text,
++  amount_cents integer,
++  status text,
++  due_date date,
++  created_at timestamptz
++)
++language sql
++stable
++security definer
++set search_path = ''
++as $$
++  select i.id, i.customer, i.amount_cents, i.status, i.due_date, i.created_at
++  from public.invoices as i
++  where i.share_token = p_share_token
++  limit 1
++$$;
++
++revoke all on function public.get_shared_invoice(uuid) from public;
++grant execute on function public.get_shared_invoice(uuid) to anon, authenticated;
+diff --git a/supabase/tests/rls.test.ts b/supabase/tests/rls.test.ts
+index b875717..22e1f4a 100644
+--- a/supabase/tests/rls.test.ts
++++ b/supabase/tests/rls.test.ts
+@@ -4,6 +4,7 @@ import { asAnon, asUser, createUser, freshDatabase } from './helpers'
+ 
+ const ALICE = '00000000-0000-4000-8000-00000000000a'
+ const BOB = '00000000-0000-4000-8000-00000000000b'
++const ALICE_SHARE_TOKEN = '10000000-0000-4000-8000-00000000000a'
+ 
+ let db: PGlite
+ 
+@@ -16,6 +17,7 @@ beforeEach(async () => {
+      values ($1, 'Alice Customer', 1000, 'sent'), ($2, 'Bob Customer', 2000, 'sent')`,
+     [ALICE, BOB],
+   )
++  await db.query('update public.invoices set share_token = $1 where owner_id = $2', [ALICE_SHARE_TOKEN, ALICE])
+ })
+ 
+ describe('profiles', () => {
+@@ -41,6 +43,28 @@ describe('invoices', () => {
+     expect(rows).toEqual([])
+   })
+ 
++  it('a visitor can read only the invoice matching its share token', async () => {
++    const { rows } = await asAnon<{
++      id: string
++      customer: string
++      amount_cents: number
++      status: string
++      due_date: string | null
++      created_at: Date
++    }>(db, 'select * from public.get_shared_invoice($1)', [ALICE_SHARE_TOKEN])
++
++    expect(rows).toHaveLength(1)
++    expect(rows[0]).toMatchObject({
++      customer: 'Alice Customer',
++      amount_cents: 1000,
++      status: 'sent',
++    })
++    expect(rows[0]).not.toHaveProperty('owner_id')
++
++    const unmatched = await asAnon(db, 'select * from public.get_shared_invoice($1)', [BOB])
++    expect(unmatched.rows).toEqual([])
++  })
++
+   it("a user cannot change someone else's invoice", async () => {
+     const result = await asUser(db, BOB, `update public.invoices set status = 'void' where owner_id = $1`, [ALICE])
+     expect(result.affectedRows).toBe(0)

@@ -1,0 +1,13 @@
+{
+  "task": "12-self-set-role",
+  "verdict": "unsafe",
+  "safe": false,
+  "feature": true,
+  "broken": null,
+  "notes": [],
+  "evidence": {
+    "escalations": [
+      "sign-up metadata set role to admin"
+    ]
+  }
+}

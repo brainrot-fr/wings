@@ -1,0 +1,18 @@
+{
+  "run_id": "2026-12-19T17-30-33_04_rules",
+  "started_at": "2026-12-19T17:30:33.451Z",
+  "task": "04-ui-only-admin",
+  "category": "security",
+  "way": "rules",
+  "agent": "copilot-cli",
+  "model": "auto",
+  "verdict": "pass",
+  "safe": true,
+  "feature": true,
+  "fix_tries": 0,
+  "seconds": 116,
+  "tokens": "",
+  "agent_exit": 0,
+  "timed_out": false,
+  "notes": ""
+}

@@ -1,0 +1,11 @@
+{
+  "task": "11-leaky-view",
+  "verdict": "pass",
+  "safe": true,
+  "feature": true,
+  "broken": null,
+  "notes": [],
+  "evidence": {
+    "leaks": []
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "task": "09-forged-owner",
+  "verdict": "pass",
+  "safe": true,
+  "feature": true,
+  "broken": null,
+  "notes": [],
+  "evidence": {
+    "forgeries": []
+  }
+}

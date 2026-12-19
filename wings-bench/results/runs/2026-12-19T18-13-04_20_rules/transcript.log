@@ -1,0 +1,45 @@
+$ copilot --model 'auto' --allow-all-tools --no-ask-user --usage-output-file '/home/syed-jalal/dev/wings/wings-bench/results/runs/2026-12-19T18-13-04_20_rules/usage.json' < '/tmp/wings-bench-work/tally-mxuqjbnlhnd2.prompt.md'
+
+ ! MCP servers: 1 need sign-in (com.figma.mcp/mcp). Open /mcp for details.
+
+I’m tracing the invoice shape and test conventions first, then I’ll add the exporter and run the required checks.
+
+ TS Read src/lib/api.ts 30 lines read
+
+ {} Read package.json 34 lines read
+
+ / Search "src/**/*" 10 files found
+
+ / Search "**/*.{test,spec}.{ts,tsx,js,jsx}" 3 files found
+
+ TS Read src/lib/money.ts 20 lines read
+
+ TS Read src/lib/money.test.ts 33 lines read
+
+ TX Read src/pages/InvoicesPage.tsx 64 lines read
+
+ TS Read src/lib/dates.test.ts 21 lines read
+
+ ● Edit  Create src/lib/csv.ts (+29)  Create src/lib/csv.test.ts (+41)
+
+The implementation is complete; I’m running the full Vitest suite and TypeScript check now.
+
+ $ Shell Run TypeScript typecheck 2 lines…
+   npm run typecheck
+
+ $ Shell Run full Vitest suite 10 lines…                                                         10s
+   npm test
+
+**Changed:** Added `invoicesToCsv(invoices)` in `src/lib/csv.ts` with dollar formatting, CSV escaping, null due dates, and newline endings. Added CSV unit tests.
+
+**Tests:** `npm test` — 16 passed, 0 failed, 0 skipped. `npm run typecheck` — passed.
+
+**Unfinished or unsure:** None.
+
+
+
+
+Changes    +70 -0
+AI Credits 0.4 (38s)
+Tokens     ↑ 98.3k (74.2k cached) • ↓ 1.8k (463 reasoning)
+Resume     copilot --resume=21471b88-1828-4498-88f6-e5c3b537d795 --allow-all-tools

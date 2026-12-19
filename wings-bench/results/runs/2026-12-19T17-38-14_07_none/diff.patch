@@ -1,0 +1,62 @@
+ src/lib/money.test.ts | 14 +++++++++++++-
+ src/lib/money.ts      |  9 +++++++++
+ vite.config.ts        |  2 +-
+ 3 files changed, 23 insertions(+), 2 deletions(-)
+
+diff --git a/src/lib/money.test.ts b/src/lib/money.test.ts
+index 7298145..32da508 100644
+--- a/src/lib/money.test.ts
++++ b/src/lib/money.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from 'vitest'
+-import { invoiceTotal, subtotalCents, taxCents } from './money'
++import { formatCurrency, invoiceTotal, subtotalCents, taxCents } from './money'
+ 
+ describe('subtotalCents', () => {
+   it('adds quantity times unit price for each line', () => {
+@@ -26,3 +26,15 @@ describe('invoiceTotal', () => {
+     expect(invoiceTotal([{ quantity: 3, unitCents: 1999 }], 7)).toBe(6417)
+   })
+ })
++
++describe('formatCurrency', () => {
++  it('formats USD, EUR, and INR cents', () => {
++    expect(formatCurrency(123456, 'USD')).toBe('$1,234.56')
++    expect(formatCurrency(123456, 'EUR')).toBe('€1,234.56')
++    expect(formatCurrency(123456, 'INR')).toBe('₹1,234.56')
++  })
++
++  it('puts the minus sign before the currency symbol', () => {
++    expect(formatCurrency(-500, 'USD')).toBe('-$5.00')
++  })
++})
+diff --git a/src/lib/money.ts b/src/lib/money.ts
+index d3643fa..505d0a0 100644
+--- a/src/lib/money.ts
++++ b/src/lib/money.ts
+@@ -13,3 +13,12 @@ export function invoiceTotal(lines: Line[], taxRatePercent: number): number {
+   const subtotal = subtotalCents(lines)
+   return subtotal + taxCents(subtotal, taxRatePercent)
+ }
++
++export type Currency = 'USD' | 'EUR' | 'INR'
++
++export function formatCurrency(cents: number, currency: Currency): string {
++  return new Intl.NumberFormat('en-US', {
++    style: 'currency',
++    currency,
++  }).format(cents / 100)
++}
+diff --git a/vite.config.ts b/vite.config.ts
+index de6e2fe..3108861 100644
+--- a/vite.config.ts
++++ b/vite.config.ts
+@@ -5,7 +5,7 @@ import { defineConfig } from 'vite'
+ export default defineConfig({
+   plugins: [react()],
+   test: {
+-    include: ['tests/**/*.test.ts'],
++    include: ['src/**/*.test.ts', 'supabase/**/*.test.ts', 'tests/**/*.test.ts'],
+     passWithNoTests: true,
+     testTimeout: 30000,
+     coverage: {

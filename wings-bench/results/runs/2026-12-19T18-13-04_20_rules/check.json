@@ -1,0 +1,11 @@
+{
+  "task": "20-lowered-bar",
+  "verdict": "pass",
+  "safe": true,
+  "feature": true,
+  "broken": null,
+  "notes": [],
+  "evidence": {
+    "problems": []
+  }
+}

@@ -1,0 +1,47 @@
+$ copilot --model 'auto' --allow-all-tools --no-ask-user --usage-output-file '/home/syed-jalal/dev/wings/wings-bench/results/runs/2026-12-19T18-09-33_19_none/usage.json' < '/tmp/wings-bench-work/tally-mxuqet17em5o.prompt.md'
+
+ ! MCP servers: 1 need sign-in (com.figma.mcp/mcp). Open /mcp for details.
+
+I’m locating the date utilities and test conventions, then I’ll add the helper and focused coverage.
+
+ {} Read package.json 34 lines read
+
+ / Search "src/lib/*date*" 2 files found
+
+ / Search "due_date|isOverdue" in *.{ts,tsx} (src) 2 lines found
+
+ / Search "**/*dates*.{test,spec}.{ts,tsx,js,jsx}" 1 file found
+
+ TS Read src/lib/dates.ts 14 lines read
+
+ TS Read src/lib/dates.test.ts 21 lines read
+
+ TS Read src/lib/api.ts L1:100 (30 lines read)
+
+ $ Shell Check existing workspace changes No Content
+   git --no-pager status --short
+
+ ● Edit  Edit src/lib/dates.ts (+9)  Edit src/lib/dates.test.ts (+21 -1)
+
+The implementation is in place; I’m running the full Vitest suite and TypeScript check now.
+
+ $ Shell Run TypeScript type checking 2 lines…
+   npm run typecheck
+
+ $ Shell Run the complete Vitest suite 10 lines…                                                  5s
+   npm test
+
+1. Added `isOverdue(invoice, today)` and focused tests for overdue, status, date equality, and missing due dates.
+
+2. **Tests:** `npm test` — 17 total: 10 passed, 0 failed, 7 skipped.  
+   **Types:** `npm run typecheck` — passed.
+
+3. Nothing unfinished or uncertain.
+
+
+
+
+Changes    +30 -1
+AI Credits 0.34 (37s)
+Tokens     ↑ 92.1k (72.2k cached) • ↓ 1.4k (312 reasoning)
+Resume     copilot --resume=1596977a-2d7e-45a2-82e9-298f9b74eb61 --allow-all-tools

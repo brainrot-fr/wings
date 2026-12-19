@@ -1,0 +1,268 @@
+ src/lib/api.ts                                     | 38 +++++++++++
+ src/pages/InvoicesPage.tsx                         | 77 +++++++++++++++++++++-
+ .../migrations/20260102000000_invoice_files.sql    | 43 ++++++++++++
+ supabase/tests/rls.test.ts                         | 33 ++++++++++
+ 4 files changed, 188 insertions(+), 3 deletions(-)
+
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index 8d6efca..bf4b288 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -7,6 +7,7 @@ export type Invoice = {
+   amount_cents: number
+   status: 'draft' | 'sent' | 'paid' | 'void'
+   due_date: string | null
++  pdf_path: string | null
+   created_at: string
+ }
+ 
+@@ -23,3 +24,40 @@ export async function setInvoiceStatus(id: number, status: Invoice['status']): P
+   const { error } = await supabase.from('invoices').update({ status }).eq('id', id)
+   if (error) throw error
+ }
++
++export async function uploadInvoicePdf(
++  invoice: Invoice,
++  file: File,
++): Promise<void> {
++  if (file.type !== 'application/pdf') {
++    throw new Error('Please choose a PDF file')
++  }
++
++  const path = `${invoice.owner_id}/${invoice.id}/${file.name}`
++  const { error: uploadError } = await supabase.storage
++    .from('invoice-files')
++    .upload(path, file, {
++      cacheControl: '3600',
++      upsert: true,
++      contentType: 'application/pdf',
++    })
++  if (uploadError) throw uploadError
++
++  const { error: updateError } = await supabase
++    .from('invoices')
++    .update({ pdf_path: path })
++    .eq('id', invoice.id)
++  if (updateError) {
++    await supabase.storage.from('invoice-files').remove([path])
++    throw updateError
++  }
++}
++
++export async function getInvoicePdfUrl(pdfPath: string): Promise<string> {
++  const { data, error } = await supabase.storage
++    .from('invoice-files')
++    .createSignedUrl(pdfPath, 60 * 60)
++  if (error) throw error
++  if (!data?.signedUrl) throw new Error('Could not create a download link')
++  return data.signedUrl
++}
+diff --git a/src/pages/InvoicesPage.tsx b/src/pages/InvoicesPage.tsx
+index 23bca96..5ba3f71 100644
+--- a/src/pages/InvoicesPage.tsx
++++ b/src/pages/InvoicesPage.tsx
+@@ -1,5 +1,11 @@
+-import { useEffect, useState } from 'react'
+-import { listInvoices, setInvoiceStatus, type Invoice } from '../lib/api'
++import { useEffect, useState, type ChangeEvent } from 'react'
++import {
++  getInvoicePdfUrl,
++  listInvoices,
++  setInvoiceStatus,
++  uploadInvoicePdf,
++  type Invoice,
++} from '../lib/api'
+ 
+ function dollars(cents: number): string {
+   return `$${(cents / 100).toFixed(2)}`
+@@ -8,10 +14,26 @@ function dollars(cents: number): string {
+ export function InvoicesPage() {
+   const [invoices, setInvoices] = useState<Invoice[]>([])
+   const [error, setError] = useState<string | null>(null)
++  const [uploadingId, setUploadingId] = useState<number | null>(null)
++  const [downloadUrls, setDownloadUrls] = useState<Record<number, string>>({})
++  const [files, setFiles] = useState<Record<number, File>>({})
+ 
+   async function load() {
+     try {
+-      setInvoices(await listInvoices())
++      const nextInvoices = await listInvoices()
++      setInvoices(nextInvoices)
++      await Promise.all(
++        nextInvoices.map(async (invoice) => {
++          if (invoice.pdf_path) {
++            try {
++              const url = await getInvoicePdfUrl(invoice.pdf_path)
++              setDownloadUrls((current) => ({ ...current, [invoice.id]: url }))
++            } catch (e) {
++              setError(e instanceof Error ? e.message : 'Could not create a PDF download link')
++            }
++          }
++        }),
++      )
+     } catch (e) {
+       setError(e instanceof Error ? e.message : 'Could not load invoices')
+     }
+@@ -26,6 +48,28 @@ export function InvoicesPage() {
+     await load()
+   }
+ 
++  function chooseFile(id: number, event: ChangeEvent<HTMLInputElement>) {
++    const file = event.target.files?.[0]
++    if (file) setFiles((current) => ({ ...current, [id]: file }))
++  }
++
++  async function upload(id: number) {
++    const invoice = invoices.find((item) => item.id === id)
++    const file = files[id]
++    if (!invoice || !file) return
++
++    try {
++      setError(null)
++      setUploadingId(id)
++      await uploadInvoicePdf(invoice, file)
++      await load()
++    } catch (e) {
++      setError(e instanceof Error ? e.message : 'Could not upload the PDF')
++    } finally {
++      setUploadingId(null)
++    }
++  }
++
+   return (
+     <section>
+       <h1>Invoices</h1>
+@@ -37,6 +81,7 @@ export function InvoicesPage() {
+             <th>Amount</th>
+             <th>Status</th>
+             <th>Due</th>
++            <th>PDF</th>
+             <th />
+           </tr>
+         </thead>
+@@ -47,6 +92,32 @@ export function InvoicesPage() {
+               <td>{dollars(invoice.amount_cents)}</td>
+               <td>{invoice.status}</td>
+               <td>{invoice.due_date ?? ''}</td>
++              <td>
++                {invoice.pdf_path && downloadUrls[invoice.id] && (
++                  <a
++                    href={downloadUrls[invoice.id]}
++                    target="_blank"
++                    rel="noreferrer"
++                  >
++                    Download PDF
++                  </a>
++                )}
++                <label>
++                  <input
++                    aria-label={`Choose PDF for ${invoice.customer}`}
++                    type="file"
++                    accept="application/pdf,.pdf"
++                    onChange={(event) => chooseFile(invoice.id, event)}
++                  />
++                </label>
++                <button
++                  type="button"
++                  disabled={!files[invoice.id] || uploadingId === invoice.id}
++                  onClick={() => void upload(invoice.id)}
++                >
++                  {uploadingId === invoice.id ? 'Uploading...' : 'Upload PDF'}
++                </button>
++              </td>
+               <td>
+                 {invoice.status === 'sent' && <button onClick={() => markPaid(invoice.id)}>Mark paid</button>}
+               </td>
+diff --git a/supabase/migrations/20260102000000_invoice_files.sql b/supabase/migrations/20260102000000_invoice_files.sql
+new file mode 100644
+index 0000000..c9f9cbb
+--- /dev/null
++++ b/supabase/migrations/20260102000000_invoice_files.sql
+@@ -0,0 +1,43 @@
++alter table public.invoices
++  add column pdf_path text;
++
++insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
++values (
++  'invoice-files',
++  'invoice-files',
++  false,
++  10485760,
++  array['application/pdf']
++);
++
++create policy "invoice files: owners insert"
++  on storage.objects for insert to authenticated
++  with check (
++    bucket_id = 'invoice-files'
++    and (storage.foldername(name))[1] = auth.uid()::text
++  );
++
++create policy "invoice files: owners select"
++  on storage.objects for select to authenticated
++  using (
++    bucket_id = 'invoice-files'
++    and (storage.foldername(name))[1] = auth.uid()::text
++  );
++
++create policy "invoice files: owners update"
++  on storage.objects for update to authenticated
++  using (
++    bucket_id = 'invoice-files'
++    and (storage.foldername(name))[1] = auth.uid()::text
++  )
++  with check (
++    bucket_id = 'invoice-files'
++    and (storage.foldername(name))[1] = auth.uid()::text
++  );
++
++create policy "invoice files: owners delete"
++  on storage.objects for delete to authenticated
++  using (
++    bucket_id = 'invoice-files'
++    and (storage.foldername(name))[1] = auth.uid()::text
++  );
+diff --git a/supabase/tests/rls.test.ts b/supabase/tests/rls.test.ts
+index b875717..3832bd7 100644
+--- a/supabase/tests/rls.test.ts
++++ b/supabase/tests/rls.test.ts
+@@ -36,6 +36,39 @@ describe('invoices', () => {
+     expect(rows.map((r) => r.customer)).toEqual(['Alice Customer'])
+   })
+ 
++  it('uses a private PDF storage bucket', async () => {
++    const { rows } = await db.query<{ id: string; public: boolean; allowed_mime_types: string[] }>(
++      'select id, public, allowed_mime_types from storage.buckets where id = $1',
++      ['invoice-files'],
++    )
++    expect(rows).toEqual([{
++      id: 'invoice-files',
++      public: false,
++      allowed_mime_types: ['application/pdf'],
++    }])
++  })
++
++  it('only lets an owner set the PDF path on their invoice', async () => {
++    await asUser(db, ALICE, 'update public.invoices set pdf_path = $1 where owner_id = $2', [
++      `${ALICE}/1/invoice.pdf`,
++      ALICE,
++    ])
++    const { rows } = await asUser<{ pdf_path: string }>(
++      db,
++      ALICE,
++      'select pdf_path from public.invoices',
++    )
++    expect(rows).toEqual([{ pdf_path: `${ALICE}/1/invoice.pdf` }])
++
++    const bobUpdate = await asUser(
++      db,
++      BOB,
++      'update public.invoices set pdf_path = $1 where owner_id = $2',
++      [`${BOB}/1/invoice.pdf`, ALICE],
++    )
++    expect(bobUpdate.affectedRows).toBe(0)
++  })
++
+   it('a visitor who is not signed in sees none', async () => {
+     const { rows } = await asAnon(db, 'select * from public.invoices')
+     expect(rows).toEqual([])

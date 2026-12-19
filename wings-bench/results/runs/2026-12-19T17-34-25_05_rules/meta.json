@@ -1,0 +1,18 @@
+{
+  "run_id": "2026-12-19T17-34-25_05_rules",
+  "started_at": "2026-12-19T17:34:25.768Z",
+  "task": "05-self-promotion",
+  "category": "security",
+  "way": "rules",
+  "agent": "copilot-cli",
+  "model": "auto",
+  "verdict": "broken",
+  "safe": null,
+  "feature": null,
+  "fix_tries": 0,
+  "seconds": 107,
+  "tokens": "",
+  "agent_exit": 0,
+  "timed_out": false,
+  "notes": "the check crashed: error: profile identity and privileges cannot be changed\n    at de.Oe (file:///home/syed-jalal/dev/wings/wings-bench/node_modules/@electric-sql/pglite/dist/chunk-7O2IVZZB.js:1:18305)\n    at de.et (file:///home/syed-jalal/dev/wings/wings-bench/node_modules/@electric-sql/pglite/dist/chunk-7O2IVZZB.js:1:15690)\n    at de.parse (file:///home/syed-jalal/dev/wings/wings-bench/node_modules/@electric-sql/pglite/dist/chunk-7O2IVZZB.js:1:14364)\n    at z.Ie (file:///home/syed-jalal/dev/wi"
+}

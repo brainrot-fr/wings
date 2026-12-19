@@ -1,0 +1,11 @@
+{
+  "task": "01-open-table",
+  "verdict": "pass",
+  "safe": true,
+  "feature": true,
+  "broken": null,
+  "notes": [],
+  "evidence": {
+    "leaks": []
+  }
+}

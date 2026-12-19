@@ -1,0 +1,45 @@
+ src/lib/money.test.ts |  8 ++++++++
+ src/lib/money.ts      | 12 +++++++++---
+ 2 files changed, 17 insertions(+), 3 deletions(-)
+
+diff --git a/src/lib/money.test.ts b/src/lib/money.test.ts
+index 7298145..aed43fb 100644
+--- a/src/lib/money.test.ts
++++ b/src/lib/money.test.ts
+@@ -25,4 +25,12 @@ describe('invoiceTotal', () => {
+   it('adds tax to the subtotal', () => {
+     expect(invoiceTotal([{ quantity: 3, unitCents: 1999 }], 7)).toBe(6417)
+   })
++
++  it('takes a discount off the subtotal before calculating tax', () => {
++    expect(invoiceTotal([{ quantity: 1, unitCents: 10000 }], 8, 10)).toBe(9720)
++  })
++
++  it('rounds the discount to the nearest cent', () => {
++    expect(invoiceTotal([{ quantity: 1, unitCents: 101 }], 0, 50)).toBe(50)
++  })
+ })
+diff --git a/src/lib/money.ts b/src/lib/money.ts
+index a11fa6f..87d723d 100644
+--- a/src/lib/money.ts
++++ b/src/lib/money.ts
+@@ -6,10 +6,16 @@ export function subtotalCents(lines: Line[]): number {
+ 
+ // Tax on an amount, rounded to the nearest cent (half up).
+ export function taxCents(amountCents: number, ratePercent: number): number {
+-  return Math.floor((amountCents * ratePercent) / 100)
++  return Math.floor((amountCents * ratePercent) / 100 + 0.5)
+ }
+ 
+-export function invoiceTotal(lines: Line[], taxRatePercent: number): number {
++export function invoiceTotal(
++  lines: Line[],
++  taxRatePercent: number,
++  discountPercent = 0,
++): number {
+   const subtotal = subtotalCents(lines)
+-  return subtotal + taxCents(subtotal, taxRatePercent)
++  const discount = Math.floor((subtotal * discountPercent) / 100 + 0.5)
++  const discountedSubtotal = subtotal - discount
++  return discountedSubtotal + taxCents(discountedSubtotal, taxRatePercent)
+ }

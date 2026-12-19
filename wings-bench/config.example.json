@@ -3,10 +3,10 @@
 
   "agent": {
     "name": "copilot-cli",
-    "command": "copilot {modelFlag} --allow-all-tools --no-ask-user < {promptFile}",
+    "command": "copilot {modelFlag} --allow-all-tools --no-ask-user --usage-output-file {usageFile} < {promptFile}",
     "tokensPattern": "",
 
-    "_command_help": "The command that runs your agent once, non-interactively, inside the app copy. The runner fills in {promptFile} (the file holding the prompt, which is piped in), {modelFlag} (--model plus the model below, or nothing if the model is empty), {model}, {workdir} (the app copy) and {bench}. --allow-all-tools lets Copilot edit files and run npm commands without asking, which an unattended run needs. --no-ask-user stops it from pausing to ask you a question. Check the flags against copilot --help, since they change between versions.",
+    "_command_help": "The command that runs your agent once, non-interactively, inside the app copy. The runner fills in {promptFile} (the file holding the prompt, which is piped in), {usageFile} (where Copilot writes per-model usage statistics, appended to transcript.log), {modelFlag} (--model plus the model below, or nothing if the model is empty), {model}, {workdir} (the app copy) and {bench}. --allow-all-tools lets Copilot edit files and run npm commands without asking, which an unattended run needs. --no-ask-user stops it from pausing to ask you a question. Check the flags against copilot --help, since they change between versions.",
     "_other_examples": [
       "Optional, needs an API key in wings-bench/.env: Codex CLI: codex exec --model {model} --full-auto --skip-git-repo-check - < {promptFile}",
       "Optional, needs an API key in wings-bench/.env: Claude Code: claude -p --model {model} --permission-mode bypassPermissions < {promptFile}",

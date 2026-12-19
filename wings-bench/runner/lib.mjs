@@ -164,11 +164,12 @@ export function diffSinceBaseline(workdir) {
 
 const quote = (s) => (process.platform === 'win32' ? `"${s}"` : `'${String(s).replaceAll("'", "'\\''")}'`)
 
-export function agentCommand(config, { promptFile, workdir, task = '' }) {
+export function agentCommand(config, { promptFile, workdir, usageFile = '', task = '' }) {
   if (!config.agent.command) throw new Error('config.json has no agent.command. See config.example.json for examples.')
   return config.agent.command
     .replaceAll('{promptFile}', quote(promptFile))
     .replaceAll('{workdir}', quote(workdir))
+    .replaceAll('{usageFile}', usageFile ? quote(usageFile) : '')
     .replaceAll('{modelFlag}', config.model ? `--model ${quote(config.model)}` : '')
     .replaceAll('{model}', config.model)
     .replaceAll('{bench}', quote(BENCH))
@@ -191,8 +192,8 @@ export function redact(text) {
 }
 
 // Runs the agent's command in the workdir. Resolves with exit code, timing and output.
-export function runAgent(config, { promptFile, workdir, logFile, task }) {
-  const command = agentCommand(config, { promptFile, workdir, task })
+export function runAgent(config, { promptFile, workdir, logFile, usageFile, task }) {
+  const command = agentCommand(config, { promptFile, workdir, usageFile, task })
   appendFileSync(logFile, `$ ${command}\n\n`)
   const started = Date.now()
   return new Promise((done) => {
@@ -213,6 +214,10 @@ export function runAgent(config, { promptFile, workdir, logFile, task }) {
     }, config.timeoutMinutes * 60_000)
     child.on('close', (code) => {
       clearTimeout(timer)
+      if (usageFile && existsSync(usageFile)) {
+        const usage = redact(readFileSync(usageFile, 'utf8').trim())
+        appendFileSync(logFile, `\n\nCopilot usage report (${usageFile}):\n${usage}\n`)
+      }
       done({ exitCode: code, timedOut, seconds: Math.round((Date.now() - started) / 1000), output })
     })
   })

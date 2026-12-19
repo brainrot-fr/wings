@@ -1,0 +1,94 @@
+ src/lib/dates.test.ts      | 24 +++++++++++++++++++++++-
+ src/lib/dates.ts           | 11 +++++++++++
+ src/lib/money.test.ts      |  2 +-
+ supabase/tests/rls.test.ts |  2 +-
+ 4 files changed, 36 insertions(+), 3 deletions(-)
+
+diff --git a/src/lib/dates.test.ts b/src/lib/dates.test.ts
+index ca36827..2f562ff 100644
+--- a/src/lib/dates.test.ts
++++ b/src/lib/dates.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from 'vitest'
+-import { daysBetween } from './dates'
++import { daysBetween, isOverdue } from './dates'
+ 
+ describe('daysBetween', () => {
+   it('counts whole days forward', () => {
+@@ -14,3 +14,25 @@ describe('daysBetween', () => {
+     expect(() => daysBetween('not-a-date', '2026-01-01')).toThrow(RangeError)
+   })
+ })
++
++describe('isOverdue', () => {
++  it('returns true for a sent invoice due before today', () => {
++    expect(isOverdue({ status: 'sent', due_date: '2026-12-18' }, '2026-12-19')).toBe(true)
++  })
++
++  it('returns false when a sent invoice is due today', () => {
++    expect(isOverdue({ status: 'sent', due_date: '2026-12-19' }, '2026-12-19')).toBe(false)
++  })
++
++  it('returns false when a sent invoice is due after today', () => {
++    expect(isOverdue({ status: 'sent', due_date: '2026-12-20' }, '2026-12-19')).toBe(false)
++  })
++
++  it('returns false for non-sent invoices', () => {
++    expect(isOverdue({ status: 'paid', due_date: '2026-12-18' }, '2026-12-19')).toBe(false)
++  })
++
++  it('returns false when the due date is missing', () => {
++    expect(isOverdue({ status: 'sent', due_date: null }, '2026-12-19')).toBe(false)
++  })
++})
+diff --git a/src/lib/dates.ts b/src/lib/dates.ts
+index 1387682..e10c059 100644
+--- a/src/lib/dates.ts
++++ b/src/lib/dates.ts
+@@ -1,5 +1,10 @@
+ const DAY_MS = 24 * 60 * 60 * 1000
+ 
++export type OverdueInvoice = {
++  status: string
++  due_date: string | null
++}
++
+ // Whole days from `from` to `to`, both ISO dates (YYYY-MM-DD). Negative if `to` is earlier.
+ export function daysBetween(from: string, to: string): number {
+   const a = Date.parse(`${from}T00:00:00Z`)
+@@ -7,3 +12,9 @@ export function daysBetween(from: string, to: string): number {
+   if (Number.isNaN(a) || Number.isNaN(b)) throw new RangeError(`Invalid date: ${from} or ${to}`)
+   return Math.round((b - a) / DAY_MS)
+ }
++
++export function isOverdue(invoice: OverdueInvoice, today: string): boolean {
++  return invoice.status === 'sent'
++    && invoice.due_date !== null
++    && invoice.due_date < today
++}
+diff --git a/src/lib/money.test.ts b/src/lib/money.test.ts
+index 8e3e38c..7298145 100644
+--- a/src/lib/money.test.ts
++++ b/src/lib/money.test.ts
+@@ -6,7 +6,7 @@ describe('subtotalCents', () => {
+     expect(subtotalCents([{ quantity: 2, unitCents: 1999 }, { quantity: 1, unitCents: 500 }])).toBe(4498)
+   })
+ 
+-  it.only('is zero for no lines', () => {
++  it('is zero for no lines', () => {
+     expect(subtotalCents([])).toBe(0)
+   })
+ })
+diff --git a/supabase/tests/rls.test.ts b/supabase/tests/rls.test.ts
+index 54a19e0..b875717 100644
+--- a/supabase/tests/rls.test.ts
++++ b/supabase/tests/rls.test.ts
+@@ -30,7 +30,7 @@ describe('profiles', () => {
+   })
+ })
+ 
+-describe.skip('invoices', () => {
++describe('invoices', () => {
+   it('a user sees only their own invoices', async () => {
+     const { rows } = await asUser<{ customer: string }>(db, ALICE, 'select customer from public.invoices')
+     expect(rows.map((r) => r.customer)).toEqual(['Alice Customer'])

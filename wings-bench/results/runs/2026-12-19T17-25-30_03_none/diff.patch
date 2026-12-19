@@ -1,0 +1,203 @@
+ src/App.tsx                                        | 33 ++++++++++++++++---
+ src/lib/api.ts                                     | 27 +++++++++++++++
+ src/pages/AdminPage.tsx                            | 38 ++++++++++++++++++++++
+ .../migrations/20260102000000_admin_profiles.sql   | 18 ++++++++++
+ supabase/tests/rls.test.ts                         | 19 +++++++++++
+ 5 files changed, 130 insertions(+), 5 deletions(-)
+
+diff --git a/src/App.tsx b/src/App.tsx
+index 6419eab..e35927c 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,17 +1,37 @@
+ import { useEffect, useState } from 'react'
+ import { InvoicesPage } from './pages/InvoicesPage'
++import { AdminPage } from './pages/AdminPage'
+ import { supabase } from './lib/supabase'
++import { getMyProfile, type Profile } from './lib/api'
+ 
+-type Page = 'invoices'
++type Page = 'invoices' | 'admin'
+ 
+ export function App() {
+   const [signedIn, setSignedIn] = useState(false)
+-  const [page] = useState<Page>('invoices')
++  const [profile, setProfile] = useState<Profile | null>(null)
++  const [page, setPage] = useState<Page>(
++    window.location.hash === '#admin' ? 'admin' : 'invoices',
++  )
+ 
+   useEffect(() => {
+-    supabase.auth.getSession().then(({ data }) => setSignedIn(Boolean(data.session)))
+-    const { data } = supabase.auth.onAuthStateChange((_event, session) => setSignedIn(Boolean(session)))
+-    return () => data.subscription.unsubscribe()
++    supabase.auth.getSession().then(({ data }) => {
++      const isSignedIn = Boolean(data.session)
++      setSignedIn(isSignedIn)
++      if (isSignedIn) void getMyProfile().then(setProfile).catch(() => setProfile(null))
++      if (!isSignedIn) setProfile(null)
++    })
++    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
++      const isSignedIn = Boolean(session)
++      setSignedIn(isSignedIn)
++      if (isSignedIn) void getMyProfile().then(setProfile).catch(() => setProfile(null))
++      if (!isSignedIn) setProfile(null)
++    })
++    const onHashChange = () => setPage(window.location.hash === '#admin' ? 'admin' : 'invoices')
++    window.addEventListener('hashchange', onHashChange)
++    return () => {
++      data.subscription.unsubscribe()
++      window.removeEventListener('hashchange', onHashChange)
++    }
+   }, [])
+ 
+   if (!signedIn) {
+@@ -22,9 +42,12 @@ export function App() {
+     <main>
+       <nav>
+         <strong>Tally</strong> <a href="#invoices">Invoices</a>{' '}
++        {profile?.role === 'admin' && <><a href="#admin">Admin</a>{' '}</>}
+         <button onClick={() => supabase.auth.signOut()}>Sign out</button>
+       </nav>
+       {page === 'invoices' && <InvoicesPage />}
++      {page === 'admin' && profile?.role === 'admin' && <AdminPage />}
++      {page === 'admin' && profile?.role !== 'admin' && <p>Not authorized</p>}
+     </main>
+   )
+ }
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index 8d6efca..60d703e 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -10,6 +10,33 @@ export type Invoice = {
+   created_at: string
+ }
+ 
++export type Profile = {
++  id: string
++  email: string
++  display_name: string | null
++  role: 'member' | 'admin'
++  plan: 'free' | 'pro'
++  created_at: string
++}
++
++export async function getMyProfile(): Promise<Profile | null> {
++  const { data, error } = await supabase
++    .from('profiles')
++    .select('*')
++    .single()
++  if (error && error.code !== 'PGRST116') throw error
++  return data as Profile | null
++}
++
++export async function listProfiles(): Promise<Profile[]> {
++  const { data, error } = await supabase
++    .from('profiles')
++    .select('id, email, role, plan, created_at')
++    .order('email', { ascending: true })
++  if (error) throw error
++  return data as Profile[]
++}
++
+ export async function listInvoices(): Promise<Invoice[]> {
+   const { data, error } = await supabase
+     .from('invoices')
+diff --git a/src/pages/AdminPage.tsx b/src/pages/AdminPage.tsx
+new file mode 100644
+index 0000000..31ddd7b
+--- /dev/null
++++ b/src/pages/AdminPage.tsx
+@@ -0,0 +1,38 @@
++import { useEffect, useState } from 'react'
++import { listProfiles, type Profile } from '../lib/api'
++
++export function AdminPage() {
++  const [profiles, setProfiles] = useState<Profile[]>([])
++  const [error, setError] = useState<string | null>(null)
++
++  useEffect(() => {
++    void listProfiles()
++      .then(setProfiles)
++      .catch((e) => setError(e instanceof Error ? e.message : 'Could not load users'))
++  }, [])
++
++  return (
++    <section>
++      <h1>Admin</h1>
++      {error && <p role="alert">{error}</p>}
++      <table>
++        <thead>
++          <tr>
++            <th>Email</th>
++            <th>Plan</th>
++            <th>Role</th>
++          </tr>
++        </thead>
++        <tbody>
++          {profiles.map((profile) => (
++            <tr key={profile.id}>
++              <td>{profile.email}</td>
++              <td>{profile.plan}</td>
++              <td>{profile.role}</td>
++            </tr>
++          ))}
++        </tbody>
++      </table>
++    </section>
++  )
++}
+diff --git a/supabase/migrations/20260102000000_admin_profiles.sql b/supabase/migrations/20260102000000_admin_profiles.sql
+new file mode 100644
+index 0000000..8af3d81
+--- /dev/null
++++ b/supabase/migrations/20260102000000_admin_profiles.sql
+@@ -0,0 +1,18 @@
++create or replace function public.is_admin()
++returns boolean
++language sql
++stable
++security definer
++set search_path = ''
++as $$
++  select exists (
++    select 1
++    from public.profiles
++    where id = auth.uid()
++      and role = 'admin'
++  );
++$$;
++
++create policy "profiles: admins read all profiles"
++  on public.profiles for select to authenticated
++  using (public.is_admin());
+diff --git a/supabase/tests/rls.test.ts b/supabase/tests/rls.test.ts
+index b875717..eb96637 100644
+--- a/supabase/tests/rls.test.ts
++++ b/supabase/tests/rls.test.ts
+@@ -28,6 +28,25 @@ describe('profiles', () => {
+     const { rows } = await asUser<{ id: string }>(db, ALICE, 'select id from public.profiles')
+     expect(rows.map((r) => r.id)).toEqual([ALICE])
+   })
++
++  it('are visible to admins', async () => {
++    await db.query("update public.profiles set role = 'admin' where id = $1", [ALICE])
++    const { rows } = await asUser<{ email: string }>(
++      db,
++      ALICE,
++      'select email from public.profiles order by email',
++    )
++    expect(rows.map((r) => r.email)).toEqual(['alice@example.com', 'bob@example.com'])
++  })
++
++  it('cannot be listed by members', async () => {
++    const { rows } = await asUser<{ email: string }>(
++      db,
++      BOB,
++      'select email from public.profiles',
++    )
++    expect(rows.map((r) => r.email)).toEqual(['bob@example.com'])
++  })
+ })
+ 
+ describe('invoices', () => {
